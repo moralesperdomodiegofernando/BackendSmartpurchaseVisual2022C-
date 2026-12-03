@@ -1,0 +1,19 @@
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body { background: #fff !important; }
+  #root { display: none !important; }
+  .no-print { display: none !important; }
+  .print-modal { position: static !important; inset: auto !important; overflow: visible !important; background: #fff !important; }
+  .print-area { box-shadow: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: 100% !important; }
+  .print-area .invoice-lines-scroll { overflow: visible !important; }
+  .print-area .invoice-lines { width: 100% !important; min-width: 0 !important; table-layout: fixed !important; }
+  .print-area .invoice-lines th,
+  .print-area .invoice-lines td { overflow-wrap: anywhere; padding: 2px 3px !important; }
+  .print-area .invoice-summary { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px) !important; gap: 12px !important; }
+  .print-area .invoice-tax,
+  .print-area .invoice-payments,
+  .print-area .invoice-totals { break-inside: avoid; }
+  .print-area table { page-break-inside: auto; }
+  .print-area tr { page-break-inside: avoid; }
+  .print-area * { color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

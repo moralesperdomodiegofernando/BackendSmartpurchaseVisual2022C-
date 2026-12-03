@@ -1,0 +1,172 @@
+/* Mobile and Tablet Optimizations */
+
+/* Prevent horizontal scroll on mobile */
+html, body {
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Better touch targets for mobile */
+@media (max-width: 768px) {
+  button, a, input, select, textarea {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Better font sizing for mobile */
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+
+  /* Prevent zoom on input focus on iOS */
+  input:focus, select:focus, textarea:focus {
+    font-size: 16px;
+  }
+}
+
+/* Modal improvements for mobile */
+@media (max-width: 640px) {
+  /* Full screen modals on mobile */
+  .modal-mobile-full {
+    max-width: 100% !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  /* Reduce modal padding on mobile */
+  .modal-content {
+    padding: 1rem !important;
+  }
+}
+
+/* Table improvements for mobile */
+@media (max-width: 768px) {
+  table {
+    font-size: 0.875rem;
+  }
+
+  /* Ensure tables scroll smoothly */
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  /* Better scrollbar for tables on mobile */
+  .overflow-x-auto::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  .overflow-x-auto::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 2px;
+  }
+}
+
+/* Grid improvements */
+@media (max-width: 640px) {
+  .responsive-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Better spacing for mobile */
+@media (max-width: 768px) {
+  .space-y-mobile-compact > * + * {
+    margin-top: 0.75rem !important;
+  }
+}
+
+/* Print optimizations */
+@media print {
+  /* Hide navigation and non-essential elements */
+  aside, header, .no-print {
+    display: none !important;
+  }
+
+  /* Full width for print */
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Ensure good page breaks */
+  .print-page-break {
+    page-break-after: always;
+  }
+
+  /* Prevent table rows from breaking */
+  tr {
+    page-break-inside: avoid;
+  }
+}
+
+/* Tablet optimizations (768px - 1024px) */
+@media (min-width: 768px) and (max-width: 1024px) {
+  /* Better use of tablet space */
+  .container-tablet {
+    max-width: 100%;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+/* Landscape phone optimizations */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Reduce header height */
+  header {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  /* Compact sidebar */
+  aside {
+    width: 4rem !important;
+  }
+
+  aside span {
+    display: none;
+  }
+}
+
+/* Safe area insets for notched devices (iPhone X, etc) */
+@supports (padding: max(0px)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  header {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+}
+
+/* Prevent text selection on buttons and controls (better mobile UX) */
+button, .button, .btn {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Better active states for touch */
+@media (hover: none) {
+  button:active, .button:active {
+    transform: scale(0.98);
+    opacity: 0.9;
+  }
+}
+
+/* Improve form controls on mobile */
+@media (max-width: 768px) {
+  select, input[type="text"], input[type="email"], input[type="number"],
+  input[type="password"], input[type="tel"], textarea {
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  /* Better checkbox and radio sizes */
+  input[type="checkbox"], input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
