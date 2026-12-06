@@ -44,6 +44,13 @@ export function errorMessage(err: unknown): string {
     if (d?.mensaje) return String(d.mensaje);
     if (d?.message) return String(d.message);
     if (d?.errorBaseDatos) return String(d.errorBaseDatos);
+    if (d?.errors && typeof d.errors === "object") {
+      const validationErrors = Object.entries(d.errors as Record<string, unknown>)
+        .flatMap(([field, value]) => (Array.isArray(value) ? value : [value])
+          .filter((message): message is string => typeof message === "string" && message.trim() !== "")
+          .map((message) => field ? `${field}: ${message}` : message));
+      if (validationErrors.length) return `Datos inválidos: ${validationErrors.join(" ")}`;
+    }
     if (d?.title) return String(d.title);
     if (e.response.status === 404) return "Recurso no encontrado (404). Verifica que el backend exponga esta ruta.";
     return `Error ${e.response.status} del servidor.`;

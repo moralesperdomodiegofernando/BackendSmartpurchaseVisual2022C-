@@ -27,6 +27,60 @@ function readBoolean(record: Record<string, unknown>, ...aliases: string[]): boo
   return value === true || value === 1 || (typeof value === "string" && ["true", "1", "si", "sí"].includes(value.trim().toLowerCase()));
 }
 
+function readNumber(record: Record<string, unknown>, ...aliases: string[]): number {
+  const value = readAlias(record, ...aliases);
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function normalizeProducto(value: unknown): T.Producto {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const categoriaRaw = readAlias(record, "categoria", "category");
+  const marcaRaw = readAlias(record, "marca", "brand");
+  const categoriaRecord = categoriaRaw && typeof categoriaRaw === "object" ? categoriaRaw as Record<string, unknown> : {};
+  const marcaRecord = marcaRaw && typeof marcaRaw === "object" ? marcaRaw as Record<string, unknown> : {};
+  const stockActual = readNumber(record, "stockActual", "existencia", "stock", "cantidadStock");
+  const costoGuardado = readAlias(record, "costoPonderado", "costoPromedioPonderado", "costoUnitarioPromedio", "costoPromedio", "costoUnitario", "precioCosto", "costoCompra", "precioCompra", "costo");
+  const valorInventarioGuardado = readAlias(record, "valorInventario", "valorTotalInventario", "valorTotalStock");
+  const valorInventario = readNumber(record, "valorInventario", "valorTotalInventario", "valorTotalStock");
+  const costoPonderado = Number(costoGuardado);
+  const costoNormalizado = Number.isFinite(costoPonderado) && (costoPonderado !== 0 || !valorInventarioGuardado || valorInventario === 0 || stockActual <= 0)
+    ? costoPonderado
+    : stockActual > 0 ? valorInventario / stockActual : 0;
+  return {
+    productoID: readText(record, "productoID", "productoId", "idProducto", "sku"),
+    codigoBarras: readText(record, "codigoBarras", "codigoBarra", "barcode"),
+    nombreProducto: readText(record, "nombreProducto", "nombre", "descripcion"),
+    categoriaID: readNumber(record, "categoriaID", "categoriaId", "idCategoria", "categoryId", "categoria") || readNumber(categoriaRecord, "categoriaID", "categoriaId", "idCategoria", "id"),
+    marcaID: readNumber(record, "marcaID", "marcaId", "idMarca", "brandId", "marca") || readNumber(marcaRecord, "marcaID", "marcaId", "idMarca", "id"),
+    proveedorID: readText(record, "proveedorID", "proveedorId", "idProveedor"),
+    impuestoID: readText(record, "impuestoID", "impuestoId", "idImpuesto"),
+    stockActual,
+    costoPonderado: costoNormalizado,
+    precioVenta: readNumber(record, "precioVenta", "precio", "precioUnitario"),
+    activo: readAlias(record, "activo", "estado") === undefined || readBoolean(record, "activo", "estado"),
+    fechaCreacion: readText(record, "fechaCreacion", "fechaRegistro") || undefined,
+    nombreCategoria: readText(record, "nombreCategoria", "categoriaNombre") || (typeof categoriaRaw === "string" ? categoriaRaw : readText(categoriaRecord, "nombreCategoria", "nombre", "descripcion")) || undefined,
+    nombreMarca: readText(record, "nombreMarca", "marcaNombre") || (typeof marcaRaw === "string" ? marcaRaw : readText(marcaRecord, "nombreMarca", "nombre", "descripcion")) || undefined,
+  };
+}
+
+function normalizeCategoria(value: unknown): T.Categoria {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    categoriaID: readNumber(record, "categoriaID", "categoriaId", "idCategoria", "id"),
+    nombreCategoria: readText(record, "nombreCategoria", "categoriaNombre", "nombre", "descripcion"),
+  };
+}
+
+function normalizeMarca(value: unknown): T.Marca {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    marcaID: readNumber(record, "marcaID", "marcaId", "idMarca", "id"),
+    nombreMarca: readText(record, "nombreMarca", "marcaNombre", "nombre", "descripcion"),
+  };
+}
+
 function normalizeProveedor(value: unknown): T.Proveedor {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
   return {
@@ -47,20 +101,20 @@ function normalizeProveedor(value: unknown): T.Proveedor {
 }
 
 export const productosApi = {
-  list: () => d<T.Producto[]>(api.get("/Productos")),
-  get: (id: string) => d<T.Producto>(api.get(`/Productos/${encodeURIComponent(id)}`, silent)),
+  list: async () => (await d<unknown[]>(api.get("/Productos"))).map(normalizeProducto),
+  get: async (id: string) => normalizeProducto(await d<unknown>(api.get(`/Productos/${encodeURIComponent(id)}`, silent))),
   create: (p: Partial<T.Producto>) => d(api.post("/Productos", p)),
   update: (id: string, p: Partial<T.Producto>) => d(api.put(`/Productos/${encodeURIComponent(id)}`, p)),
   remove: (id: string) => d(api.delete(`/Productos/${encodeURIComponent(id)}`)),
 };
 export const categoriasApi = {
-  list: () => d<T.Categoria[]>(api.get("/Categorias")),
+  list: async () => (await d<unknown[]>(api.get("/Categorias"))).map(normalizeCategoria),
   create: (c: Partial<T.Categoria>) => d(api.post("/Categorias", c)),
   update: (id: number, c: Partial<T.Categoria>) => d(api.put(`/Categorias/${id}`, c)),
   remove: (id: number) => d(api.delete(`/Categorias/${id}`)),
 };
 export const marcasApi = {
-  list: () => d<T.Marca[]>(api.get("/Marcas")),
+  list: async () => (await d<unknown[]>(api.get("/Marcas"))).map(normalizeMarca),
   create: (m: Partial<T.Marca>) => d(api.post("/Marcas", m)),
   update: (id: number, m: Partial<T.Marca>) => d(api.put(`/Marcas/${id}`, m)),
   remove: (id: number) => d(api.delete(`/Marcas/${id}`)),
@@ -150,16 +204,19 @@ export const kardexApi = {
 };
 export const egresosApi = {
   list: () => d<T.Egreso[]>(api.get("/Egresos")),
-  create: (e: Partial<T.Egreso>) => d(api.post("/Egresos", e)),
+  create: (e: Partial<T.Egreso>) => d(api.post("/Egresos", e, silent)),
   remove: (id: number) => d(api.delete(`/Egresos/${id}`)),
+};
+export const beneficiariosApi = {
+  list: () => d<T.Beneficiario[]>(api.get("/Beneficiarios")),
 };
 export const cierresApi = {
   list: () => d<T.CierreCaja[]>(api.get("/CierreCaja")),
   get: (id: string) => d<T.CierreCaja>(api.get(`/CierreCaja/${encodeURIComponent(id)}`)),
-  create: (c: Partial<T.CierreCaja>) => d(api.post("/CierreCaja", c)),
+  create: (c: Partial<T.CierreCaja>) => d(api.post("/CierreCaja", c, silent)),
 };
 export const reconciliacionApi = {
-  byCierre: (id: string) => d<T.CajaReconciliacion[]>(api.get(`/CajaReconciliacion/${encodeURIComponent(id)}`)),
+  byCierre: (id: string) => d<T.CajaReconciliacion[]>(api.get(`/CajaReconciliacion/${encodeURIComponent(id)}`, silent)),
   create: (r: Partial<T.CajaReconciliacion>) => d(api.post("/CajaReconciliacion", r)),
 };
 export const usuariosApi = {

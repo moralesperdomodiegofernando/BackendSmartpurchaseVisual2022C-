@@ -32,4 +32,13 @@ export async function cargarKardexGlobal(productos: Producto[]): Promise<Movimie
     .sort((a, b) => +new Date(b.fechaMovimiento) - +new Date(a.fechaMovimiento));
 }
 
+/** La lista de productos omite costo, categoría y marca; el detalle individual sí contiene esos campos. */
+export async function cargarProductosInventario(): Promise<Producto[]> {
+  const productos = await productosApi.list();
+  return Promise.all(productos.map(async (producto) => ({
+    ...producto,
+    ...await productosApi.get(producto.productoID),
+  })));
+}
+
 export const recargarProductos = () => productosApi.list();

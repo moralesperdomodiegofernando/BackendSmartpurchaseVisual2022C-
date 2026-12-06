@@ -14,6 +14,12 @@
   .print-area .invoice-payments,
   .print-area .invoice-totals { break-inside: avoid; }
   .print-area table { page-break-inside: auto; }
+  .print-area .treasury-table thead { display: table-header-group; }
   .print-area tr { page-break-inside: avoid; }
+  .print-area .treasury-avoid-break,
+  .print-area .treasury-signatures { break-inside: avoid; }
+  .print-area .treasury-accent-text { color: #1e3a8a !important; }
+  .print-area .treasury-accent-bg { background-color: #e8eefc !important; }
+  .print-area .treasury-document { color: #0f172a !important; }
   .print-area * { color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

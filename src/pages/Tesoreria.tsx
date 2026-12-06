@@ -1,105 +1,529 @@
 import { useMemo, useState } from "react";
-import { Plus, Printer, Lock } from "lucide-react";
+import { CalendarDays, FileText, Lock, Plus, Printer, Search, Wallet, TrendingDown, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../auth/AuthContext";
 import { useAsync } from "../lib/useAsync";
-import { cierresApi, egresosApi, metodosPagoApi, proveedoresApi, reconciliacionApi, usuariosApi, ventasApi } from "../services/endpoints";
+import { beneficiariosApi, cierresApi, egresosApi, metodosPagoApi, reconciliacionApi, usuariosApi, ventasApi } from "../services/endpoints";
 import { errorMessage } from "../services/api";
 import { DataTable, type Column } from "../components/common/DataTable";
 import { Badge, Card, Field, KpiCard, Modal, PageHeader, btn, inputCls } from "../components/common/ui";
 import { PrintModal } from "../components/print/PrintModal";
 import { CierreCajaPrint } from "../components/print/CierreCajaPrint";
-import { fmtDateTime, isSameDay, money, round2 } from "../lib/format";
-import { Wallet, TrendingDown, TrendingUp } from "lucide-react";
-import type { CajaReconciliacion, CierreCaja, Egreso } from "../types";
+import { EgresosPrint } from "../components/print/EgresosPrint";
+import { HistorialCierresPrint } from "../components/print/HistorialCierresPrint";
+import { fmtDate, fmtDateTime, isSameDay, money, round2 } from "../lib/format";
+import type { CajaReconciliacion, CierreCaja, Egreso, PagoVenta, Venta } from "../types";
+
+type TesoreriaPrint =
+  | { tipo: "egresos"; egresos: Egreso[]; desde: string; hasta: string; comprobante?: boolean }
+  | { tipo: "cierre"; cierre: CierreCaja; lineas: CajaReconciliacion[] }
+  | { tipo: "historial"; cierres: CierreCaja[]; desde: string; hasta: string };
+
+function fechaLocalParaApi(fecha: Date): string {
+  const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+  return `${fecha.getFullYear()}-${pad(fecha.getMonth() + 1)}-${pad(fecha.getDate())}T${pad(fecha.getHours())}:${pad(fecha.getMinutes())}:${pad(fecha.getSeconds())}.${pad(fecha.getMilliseconds(), 3)}`;
+}
+
+function dentroDelPeriodo(fecha: string, desde: string, hasta: string): boolean {
+  const instante = new Date(fecha).getTime();
+  if (!Number.isFinite(instante)) return !desde && !hasta;
+  if (desde && instante < new Date(`${desde}T00:00:00`).getTime()) return false;
+  if (hasta) {
+    const finExclusivo = new Date(`${hasta}T00:00:00`);
+    finExclusivo.setDate(finExclusivo.getDate() + 1);
+    if (instante >= finExclusivo.getTime()) return false;
+  }
+  return true;
+}
+
+const normalizarBusqueda = (value: string) => value.trim().toLocaleLowerCase("es-CO");
+
+function normalizarVentaTesoreria(venta: Venta): Venta {
+  const raw = venta as unknown as Record<string, unknown>;
+  const fecha = raw.fechaVenta ?? raw.fechaVentaStr ?? raw.fecha ?? raw.FechaVenta ?? raw.FechaVentaStr;
+  const metodo = raw.metodoPagoID ?? raw.metodoPagoId ?? raw.metodoPago ?? raw.MetodoPagoID ?? "";
+  const pagosRaw = raw.pagos ?? raw.Pagos;
+  const pagos: PagoVenta[] = Array.isArray(pagosRaw)
+    ? pagosRaw.map((item) => {
+      const pago = item && typeof item === "object" ? item as Record<string, unknown> : {};
+      return {
+        metodoPagoID: String(pago.metodoPagoID ?? pago.metodoPagoId ?? pago.metodo ?? pago.Metodo ?? ""),
+        monto: Number(pago.monto ?? pago.Monto ?? 0),
+      };
+    }).filter((pago) => pago.metodoPagoID && Number.isFinite(pago.monto) && pago.monto > 0)
+    : [];
+  return {
+    ...venta,
+    usuarioID: String(raw.usuarioID ?? raw.UsuarioID ?? ""),
+    metodoPagoID: String(metodo),
+    fechaVenta: String(fecha ?? ""),
+    total: Number(raw.total ?? raw.Total ?? 0),
+    estado: String(raw.estado ?? raw.Estado ?? ""),
+    pagos,
+  };
+}
 
 export default function Tesoreria() {
   const { user } = useAuth();
-  const ventas = useAsync(ventasApi.list, []); const egresos = useAsync(egresosApi.list, []); const cierres = useAsync(cierresApi.list, []);
-  const metodos = useAsync(metodosPagoApi.list, []); const provs = useAsync(proveedoresApi.list, []); const usuarios = useAsync(usuariosApi.list, []);
+  const ventas = useAsync(async () => (await ventasApi.list()).map(normalizarVentaTesoreria), []);
+  const egresos = useAsync(egresosApi.list, []);
+  const cierres = useAsync(cierresApi.list, []);
+  const metodos = useAsync(metodosPagoApi.list, []);
+  const beneficiarios = useAsync(beneficiariosApi.list, []);
+  const usuarios = useAsync(usuariosApi.list, []);
   const [tab, setTab] = useState<"egresos" | "cierre" | "historial">("egresos");
-  const [nuevo, setNuevo] = useState<{ beneficiarioID: string; concepto: string; monto: number } | null>(null); const [saving, setSaving] = useState(false);
-  const [fisico, setFisico] = useState<Record<string, number>>({}); const [print, setPrint] = useState<{ c: CierreCaja; l: CajaReconciliacion[] } | null>(null);
+  const [nuevo, setNuevo] = useState<{ beneficiarioID: string; concepto: string; monto: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [fisico, setFisico] = useState<Record<string, number | undefined>>({});
+  const [printDoc, setPrintDoc] = useState<TesoreriaPrint | null>(null);
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [beneficiarioFiltro, setBeneficiarioFiltro] = useState("");
+  const [busquedaEgresos, setBusquedaEgresos] = useState("");
+  const [busquedaCierres, setBusquedaCierres] = useState("");
 
-  const hoyVentas = useMemo(() => (ventas.data ?? []).filter((v) => isSameDay(v.fechaVenta) && v.estado === "COMPLETADA" && (!user || v.usuarioID === user.usuarioID)), [ventas.data, user]);
-  const hoyEgresos = useMemo(() => (egresos.data ?? []).filter((e) => isSameDay(e.fechaEgreso) && (!user || e.usuarioID === user.usuarioID)), [egresos.data, user]);
-  const porMetodo = useMemo(() => { const m: Record<string, number> = {}; hoyVentas.forEach((v) => { m[v.metodoPagoID] = (m[v.metodoPagoID] ?? 0) + v.total; }); return m; }, [hoyVentas]);
-  const totalVentas = round2(hoyVentas.reduce((s, v) => s + v.total, 0)); const totalEgresos = round2(hoyEgresos.reduce((s, e) => s + e.monto, 0));
-  const metodoNombres = useMemo(() => Object.fromEntries((metodos.data ?? []).map((m) => [m.metodoPagoID, m.nombre])), [metodos.data]);
-  const metodosIds = useMemo(() => Array.from(new Set([...(metodos.data ?? []).map((m) => m.metodoPagoID), ...Object.keys(porMetodo)])), [metodos.data, porMetodo]);
-  const totalFisico = round2(metodosIds.reduce((s, id) => s + (fisico[id] ?? 0), 0));
+  const ventasHoy = useMemo(
+    () => (ventas.data ?? []).filter((venta) =>
+      isSameDay(venta.fechaVenta) &&
+      String(venta.estado).trim().toLocaleUpperCase("es-CO") === "COMPLETADA" &&
+      (!user || venta.usuarioID === user.usuarioID)
+    ),
+    [ventas.data, user],
+  );
+  const egresosHoy = useMemo(
+    () => (egresos.data ?? []).filter((egreso) =>
+      isSameDay(egreso.fechaEgreso) && (!user || egreso.usuarioID === user.usuarioID)
+    ),
+    [egresos.data, user],
+  );
+  const ventasPorMetodo = useMemo(() => {
+    const totales: Record<string, number> = {};
+    const listaMetodos = metodos.data ?? [];
+    const sumar = (metodoID: string, monto: number) => {
+      if (metodoID && Number.isFinite(monto)) totales[metodoID] = round2((totales[metodoID] ?? 0) + monto);
+    };
+    const resolverMetodo = (metodoIngresado: string, fallback: string) => {
+      const metodoNormalizado = normalizarBusqueda(metodoIngresado);
+      return listaMetodos.find((item) =>
+        normalizarBusqueda(item.metodoPagoID) === metodoNormalizado ||
+        normalizarBusqueda(item.nombre) === metodoNormalizado
+      )?.metodoPagoID ?? fallback;
+    };
+
+    ventasHoy.forEach((venta) => {
+      const pagos = (venta.pagos ?? []).filter((pago) => Number.isFinite(pago.monto) && pago.monto > 0);
+      if (!pagos.length) {
+        sumar(resolverMetodo(venta.metodoPagoID, venta.metodoPagoID), venta.total);
+        return;
+      }
+
+      pagos.forEach((pago) => {
+        const metodoIngresado = (pago as typeof pago & { metodo?: string }).metodo ?? pago.metodoPagoID;
+        sumar(resolverMetodo(metodoIngresado, venta.metodoPagoID), pago.monto);
+      });
+    });
+
+    return totales;
+  }, [ventasHoy, metodos.data]);
+
+  const totalVentas = round2(ventasHoy.reduce((sum, venta) => sum + venta.total, 0));
+  const totalEgresos = round2(egresosHoy.reduce((sum, egreso) => sum + egreso.monto, 0));
+  const metodoNombres = useMemo(() => Object.fromEntries((metodos.data ?? []).map((metodo) => [metodo.metodoPagoID, metodo.nombre])), [metodos.data]);
+  const metodosIds = useMemo(
+    () => Array.from(new Set([...(metodos.data ?? []).map((metodo) => metodo.metodoPagoID), ...Object.keys(ventasPorMetodo)])),
+    [metodos.data, ventasPorMetodo],
+  );
+  const efectivoID = metodosIds.find((id) => /efectivo|cash/i.test(metodoNombres[id] ?? id));
+  const totalFisico = round2(metodosIds.reduce((sum, id) => sum + (fisico[id] ?? 0), 0));
   const diferencia = round2(totalFisico - (totalVentas - totalEgresos));
-  const benef = (id: string) => provs.data?.find((p) => p.proveedorID === id)?.razonSocial ?? id;
-  const cajero = (id: string) => usuarios.data?.find((u) => u.usuarioID === id)?.nombreCompleto ?? id;
+  const efectivoEsperado = efectivoID ? round2((ventasPorMetodo[efectivoID] ?? 0) - totalEgresos) : null;
+  const ventasDistribuidas = round2(Object.values(ventasPorMetodo).reduce((sum, monto) => sum + monto, 0));
+  const metodosDesconocidos = Object.keys(ventasPorMetodo).filter((id) => !(metodos.data ?? []).some((metodo) => metodo.metodoPagoID === id));
+  const distribucionInvalida = metodosDesconocidos.length > 0 || Math.abs(ventasDistribuidas - totalVentas) >= 0.01;
+
+  const nombresBeneficiarios = useMemo(
+    () => Object.fromEntries((beneficiarios.data ?? []).map((item) => [item.beneficiarioID, item.nombreCompleto])),
+    [beneficiarios.data],
+  );
+  const nombresUsuarios = useMemo(
+    () => Object.fromEntries((usuarios.data ?? []).map((item) => [item.usuarioID, item.nombreCompleto])),
+    [usuarios.data],
+  );
+  const nombreBeneficiario = (id: string) => nombresBeneficiarios[id] ?? id;
+  const nombreUsuario = (id: string) => nombresUsuarios[id] ?? id;
+
+  const egresosFiltrados = useMemo(() => {
+    const query = normalizarBusqueda(busquedaEgresos);
+    return (egresos.data ?? []).filter((egreso) => {
+      if (!dentroDelPeriodo(egreso.fechaEgreso, desde, hasta)) return false;
+      if (beneficiarioFiltro && egreso.beneficiarioID !== beneficiarioFiltro) return false;
+      if (!query) return true;
+      return [
+        `EG-${String(egreso.egresoID).padStart(6, "0")}`,
+        egreso.concepto,
+        nombreBeneficiario(egreso.beneficiarioID),
+        egreso.beneficiarioID,
+        nombreUsuario(egreso.usuarioID),
+      ].some((value) => normalizarBusqueda(value).includes(query));
+    });
+  }, [egresos.data, desde, hasta, beneficiarioFiltro, busquedaEgresos, nombresBeneficiarios, nombresUsuarios]);
+  const cierresFiltrados = useMemo(() => {
+    const query = normalizarBusqueda(busquedaCierres);
+    return (cierres.data ?? []).filter((cierre) =>
+      dentroDelPeriodo(cierre.fechaCierre, desde, hasta) &&
+      (!query || normalizarBusqueda(`${cierre.cierreID} ${nombreUsuario(cierre.cajeroID)}`).includes(query))
+    );
+  }, [cierres.data, desde, hasta, busquedaCierres, nombresUsuarios]);
 
   const guardarEgreso = async () => {
     if (!nuevo?.beneficiarioID) return toast.error("Selecciona el beneficiario.");
-    if (!nuevo.concepto.trim()) return toast.error("Indica el concepto.");
-    if (!(nuevo.monto > 0)) return toast.error("El monto debe ser mayor a 0.");
-    setSaving(true);
-    try { await egresosApi.create({ beneficiarioID: nuevo.beneficiarioID, usuarioID: user!.usuarioID, concepto: nuevo.concepto.trim(), monto: nuevo.monto }); toast.success("Egreso registrado."); setNuevo(null); egresos.reload(); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
+    if (!beneficiarios.data?.some((item) => item.beneficiarioID === nuevo.beneficiarioID)) return toast.error("El beneficiario seleccionado ya no está disponible.");
+    if (!nuevo.concepto.trim()) return toast.error("Indica el concepto del egreso.");
+    if (nuevo.concepto.trim().length > 250) return toast.error("El concepto no puede superar 250 caracteres.");
+    if (!Number.isFinite(nuevo.monto) || nuevo.monto <= 0) return toast.error("El monto debe ser mayor a cero.");
+    if (!user?.usuarioID) return toast.error("No se pudo identificar al usuario que registra el egreso.");
 
-  const cerrar = async () => {
-    if (hoyVentas.length === 0 && hoyEgresos.length === 0) return toast.error("No hay movimientos tuyos hoy para cerrar.");
-    if (metodosIds.some((id) => fisico[id] === undefined)) return toast.error("Ingresa el conteo físico de todos los métodos (0 si no hay).");
     setSaving(true);
     try {
-      const d = new Date(); const p = (n: number) => String(n).padStart(2, "0");
-      const cierreID = `CC-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-      const efectivoId = metodosIds.find((id) => /efectivo|cash/i.test(metodoNombres[id] ?? id));
-      const cierre: CierreCaja = { cierreID, cajeroID: user!.usuarioID, fechaCierre: d.toISOString(), totalVentasSistema: totalVentas, totalEgresos, totalFisico, diferenciaGeneral: diferencia, efectivoFinal: efectivoId ? (fisico[efectivoId] ?? 0) : totalFisico, estado: "Cerrado" };
-      await cierresApi.create(cierre);
-      const lineas: CajaReconciliacion[] = metodosIds.map((id) => { const sis = round2(porMetodo[id] ?? 0), fis = fisico[id] ?? 0, dif = round2(fis - sis); return { cierreID, metodoPagoID: id, montoSistema: sis, montoFisico: fis, diferencia: dif, estadoLinea: Math.abs(dif) < 1 ? "Cuadrado" : dif < 0 ? "Faltante" : "Sobrante" }; });
-      for (const l of lineas) await reconciliacionApi.create(l);
-      toast.success(`Caja cerrada: ${cierreID}`); setFisico({}); cierres.reload(); setPrint({ c: cierre, l: lineas }); setTab("historial");
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
+      await egresosApi.create({
+        beneficiarioID: nuevo.beneficiarioID,
+        usuarioID: user.usuarioID,
+        concepto: nuevo.concepto.trim(),
+        monto: round2(nuevo.monto),
+        fechaEgreso: fechaLocalParaApi(new Date()),
+      });
+      toast.success("Egreso registrado.");
+      setNuevo(null);
+      egresos.reload();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
-  const verCierre = async (c: CierreCaja) => { try { setPrint({ c, l: await reconciliacionApi.byCierre(c.cierreID) }); } catch { /* toast */ } };
 
-  const egCols: Column<Egreso>[] = [
-    { key: "f", header: "Fecha", sort: (e) => e.fechaEgreso, render: (e) => fmtDateTime(e.fechaEgreso) }, { key: "b", header: "Beneficiario", render: (e) => e.beneficiarioNombre || benef(e.beneficiarioID) },
-    { key: "c", header: "Concepto" }, { key: "u", header: "Registró", render: (e) => cajero(e.usuarioID) }, { key: "m", header: "Monto", align: "right", sort: (e) => e.monto, render: (e) => money(e.monto) }];
-  const ciCols: Column<CierreCaja>[] = [
-    { key: "id", header: "Cierre", sort: (c) => c.cierreID, render: (c) => <b>{c.cierreID}</b> }, { key: "f", header: "Fecha", sort: (c) => c.fechaCierre, render: (c) => fmtDateTime(c.fechaCierre) }, { key: "c", header: "Cajero", render: (c) => cajero(c.cajeroID) },
-    { key: "v", header: "Ventas", align: "right", render: (c) => money(c.totalVentasSistema) }, { key: "e", header: "Egresos", align: "right", render: (c) => money(c.totalEgresos) },
-    { key: "d", header: "Diferencia", align: "right", render: (c) => <Badge tone={Math.abs(c.diferenciaGeneral) < 1 ? "green" : "red"}>{money(c.diferenciaGeneral)}</Badge> }];
+  const cerrarCaja = async () => {
+    if (!user?.usuarioID) return toast.error("No se pudo identificar al cajero.");
+    if (ventas.loading || egresos.loading || metodos.loading) return toast.error("Espera a que terminen de cargar las ventas, egresos y métodos de pago.");
+    if (ventas.error || egresos.error || metodos.error) return toast.error("No se pudo cargar la información completa para cerrar caja.");
+    if (!metodosIds.length) return toast.error("Configura al menos un método de pago antes de cerrar la caja.");
+    if (!ventasHoy.length && !egresosHoy.length) return toast.error("No hay movimientos tuyos hoy para cerrar.");
+    if (distribucionInvalida) return toast.error("Las formas de pago de las ventas no coinciden con el catálogo o con el total vendido. Corrige esos datos antes de cerrar.");
+    if (metodosIds.some((id) => fisico[id] === undefined || !Number.isFinite(fisico[id]))) {
+      return toast.error("Ingresa el conteo físico de todos los métodos (0 si no hay).");
+    }
+    if (totalEgresos > 0 && !efectivoID) {
+      return toast.error("Configura un método de pago llamado Efectivo o Cash para descontar los egresos del arqueo.");
+    }
+
+    setSaving(true);
+    try {
+      const ahora = new Date();
+      const pad = (value: number, length = 2) => String(value).padStart(length, "0");
+      const cierreID = `CC-${ahora.getFullYear()}${pad(ahora.getMonth() + 1)}${pad(ahora.getDate())}-${pad(ahora.getHours())}${pad(ahora.getMinutes())}${pad(ahora.getSeconds())}${pad(ahora.getMilliseconds(), 3)}`;
+      const lineas: CajaReconciliacion[] = metodosIds.map((metodoPagoID) => {
+        const montoSistema = round2((ventasPorMetodo[metodoPagoID] ?? 0) - (metodoPagoID === efectivoID ? totalEgresos : 0));
+        const montoFisico = round2(fisico[metodoPagoID] ?? 0);
+        const diferenciaMetodo = round2(montoFisico - montoSistema);
+        return {
+          cierreID,
+          metodoPagoID,
+          montoSistema,
+          montoFisico,
+          diferencia: diferenciaMetodo,
+          estadoLinea: Math.abs(diferenciaMetodo) < 0.01 ? "Cuadrado" : diferenciaMetodo < 0 ? "Faltante" : "Sobrante",
+        };
+      });
+      const cierre: CierreCaja = {
+        cierreID,
+        cajeroID: user.usuarioID,
+        fechaCierre: fechaLocalParaApi(ahora),
+        totalVentasSistema: totalVentas,
+        totalEgresos,
+        totalFisico,
+        diferenciaGeneral: diferencia,
+        efectivoFinal: efectivoID ? (fisico[efectivoID] ?? 0) : totalFisico,
+        estado: "Cerrado",
+        detalles: lineas,
+      };
+
+      await cierresApi.create(cierre);
+      toast.success(`Caja cerrada: ${cierreID}`);
+      setFisico({});
+      cierres.reload();
+      setPrintDoc({ tipo: "cierre", cierre, lineas });
+      setTab("historial");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const verCierre = async (cierre: CierreCaja) => {
+    try {
+      const lineas = await reconciliacionApi.byCierre(cierre.cierreID);
+      setPrintDoc({ tipo: "cierre", cierre, lineas });
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  const egresoCols: Column<Egreso>[] = [
+    { key: "id", header: "N.º", sort: (item) => item.egresoID, render: (item) => `EG-${String(item.egresoID).padStart(6, "0")}` },
+    { key: "fecha", header: "Fecha", sort: (item) => item.fechaEgreso, render: (item) => fmtDateTime(item.fechaEgreso) },
+    { key: "beneficiario", header: "Beneficiario", render: (item) => item.beneficiarioNombre || nombreBeneficiario(item.beneficiarioID) },
+    { key: "concepto", header: "Concepto" },
+    { key: "usuario", header: "Registró", render: (item) => nombreUsuario(item.usuarioID) },
+    { key: "monto", header: "Monto", align: "right", sort: (item) => item.monto, render: (item) => money(item.monto) },
+  ];
+  const cierreCols: Column<CierreCaja>[] = [
+    { key: "id", header: "Cierre", sort: (item) => item.cierreID, render: (item) => <b>{item.cierreID}</b> },
+    { key: "fecha", header: "Fecha", sort: (item) => item.fechaCierre, render: (item) => fmtDateTime(item.fechaCierre) },
+    { key: "cajero", header: "Cajero", render: (item) => nombreUsuario(item.cajeroID) },
+    { key: "ventas", header: "Ventas", align: "right", render: (item) => money(item.totalVentasSistema) },
+    { key: "egresos", header: "Egresos", align: "right", render: (item) => money(item.totalEgresos) },
+    { key: "fisico", header: "Físico", align: "right", render: (item) => money(item.totalFisico) },
+    { key: "diferencia", header: "Diferencia", align: "right", render: (item) => <Badge tone={Math.abs(item.diferenciaGeneral) < 0.01 ? "green" : "red"}>{money(item.diferenciaGeneral)}</Badge> },
+  ];
+
+  const cerrarPrintModal = () => setPrintDoc(null);
+  const tituloImpresion = printDoc?.tipo === "cierre"
+    ? `Cierre ${printDoc.cierre.cierreID}`
+    : printDoc?.tipo === "historial"
+      ? "Historial de cierres"
+      : printDoc?.tipo === "egresos"
+        ? printDoc.comprobante ? "Comprobante de egreso" : "Reporte de egresos"
+        : "";
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Tesorería y caja" subtitle="Egresos, arqueo y cierre de caja del día" />
-      <div className="grid sm:grid-cols-3 gap-3">
-        <KpiCard label="Ventas de hoy (tuyas)" value={money(totalVentas)} icon={<TrendingUp className="h-5 w-5" />} tone="green" hint={`${hoyVentas.length} factura(s)`} />
-        <KpiCard label="Egresos de hoy (tuyos)" value={money(totalEgresos)} icon={<TrendingDown className="h-5 w-5" />} tone="red" />
-        <KpiCard label="Efectivo esperado en caja" value={money(totalVentas - totalEgresos)} icon={<Wallet className="h-5 w-5" />} />
+      <PageHeader title="Tesorería y caja" subtitle="Control de egresos, arqueo y cierres con trazabilidad" />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard label="Ventas completadas de hoy" value={money(totalVentas)} icon={<TrendingUp className="h-5 w-5" />} tone="green" hint={`${ventasHoy.length} factura(s)`} />
+        <KpiCard label="Egresos registrados hoy" value={money(totalEgresos)} icon={<TrendingDown className="h-5 w-5" />} tone="red" hint={`${egresosHoy.length} movimiento(s)`} />
+        <KpiCard label="Neto esperado total" value={money(totalVentas - totalEgresos)} icon={<Wallet className="h-5 w-5" />} hint="Ventas menos egresos" />
+        <KpiCard label="Efectivo esperado" value={efectivoEsperado === null ? "Sin método configurado" : money(efectivoEsperado)} icon={<Wallet className="h-5 w-5" />} hint="Ventas en efectivo menos egresos" />
       </div>
-      <div className="flex gap-1 border-b border-[#e2e8f0] no-print">{([["egresos", "Egresos"], ["cierre", "Cierre de caja"], ["historial", "Historial de cierres"]] as const).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`px-4 py-2 text-sm border-b-2 -mb-px ${tab === k ? "border-[#1E3A8A] text-[#1E3A8A] font-medium" : "border-transparent text-[#64748b]"}`}>{l}</button>)}</div>
 
-      {tab === "egresos" && <DataTable rows={egresos.data} columns={egCols} rowKey={(e) => String(e.egresoID)} loading={egresos.loading} error={egresos.error} onRetry={egresos.reload} searchText={(e) => `${e.concepto} ${benef(e.beneficiarioID)}`} emptyTitle="Sin egresos"
-        toolbar={<button className={btn.primary} onClick={() => setNuevo({ beneficiarioID: "", concepto: "", monto: 0 })}><Plus className="h-4 w-4" />Nuevo egreso</button>} />}
+      <div className="flex gap-1 overflow-x-auto border-b border-[#e2e8f0] no-print">
+        {([["egresos", "Egresos"], ["cierre", "Cierre de caja"], ["historial", "Historial de cierres"]] as const).map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)} className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm ${tab === key ? "border-[#1E3A8A] font-medium text-[#1E3A8A]" : "border-transparent text-[#64748b]"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "egresos" && (
+        <>
+        {beneficiarios.error && (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <span>No se pudo cargar el catálogo de beneficiarios: {beneficiarios.error}</span>
+            <button className={btn.secondary} onClick={beneficiarios.reload}>Reintentar</button>
+          </div>
+        )}
+        {!beneficiarios.loading && !beneficiarios.error && !beneficiarios.data?.length && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No hay beneficiarios registrados. Añade beneficiarios antes de registrar egresos.</p>
+        )}
+        <DataTable
+          rows={egresos.data === null ? null : egresosFiltrados}
+          columns={egresoCols}
+          rowKey={(item) => String(item.egresoID)}
+          loading={egresos.loading}
+          error={egresos.error}
+          onRetry={egresos.reload}
+          emptyTitle="Sin egresos"
+          emptyHint="No hay egresos que coincidan con los filtros seleccionados."
+          filters={
+            <div className="grid flex-1 grid-cols-2 gap-2 xl:grid-cols-4">
+              <label className="text-xs text-[#64748b]">Desde<input type="date" value={desde} onChange={(event) => setDesde(event.target.value)} className={inputCls} /></label>
+              <label className="text-xs text-[#64748b]">Hasta<input type="date" value={hasta} onChange={(event) => setHasta(event.target.value)} className={inputCls} /></label>
+              <label className="text-xs text-[#64748b]">Beneficiario
+                <select value={beneficiarioFiltro} onChange={(event) => setBeneficiarioFiltro(event.target.value)} className={inputCls}>
+                  <option value="">Todos</option>
+                  {(beneficiarios.data ?? []).map((item) => <option key={item.beneficiarioID} value={item.beneficiarioID}>{item.nombreCompleto}</option>)}
+                </select>
+              </label>
+              <label className="text-xs text-[#64748b]"><span className="flex items-center gap-1"><Search className="h-3 w-3" />Buscar</span>
+                <input value={busquedaEgresos} onChange={(event) => setBusquedaEgresos(event.target.value)} placeholder="Concepto, N.º o usuario" className={inputCls} />
+              </label>
+            </div>
+          }
+          toolbar={
+            <div className="flex shrink-0 gap-2">
+              <button className={btn.secondary} onClick={() => setPrintDoc({ tipo: "egresos", egresos: egresosFiltrados, desde, hasta })} disabled={!egresosFiltrados.length}>
+                <Printer className="h-4 w-4" />PDF
+              </button>
+              <button className={btn.primary} onClick={() => setNuevo({ beneficiarioID: "", concepto: "", monto: 0 })} disabled={beneficiarios.loading || !!beneficiarios.error || !beneficiarios.data?.length}>
+                <Plus className="h-4 w-4" />Nuevo egreso
+              </button>
+            </div>
+          }
+          rowActions={(item) => (
+            <button className={btn.ghost} onClick={() => setPrintDoc({ tipo: "egresos", egresos: [item], desde: "", hasta: "", comprobante: true })} title="Imprimir comprobante de egreso" aria-label={`Imprimir egreso ${item.egresoID}`}>
+              <Printer className="h-4 w-4" />
+            </button>
+          )}
+        />
+        </>
+      )}
 
       {tab === "cierre" && (
-        <Card className="p-5 space-y-4">
-          <p className="text-sm text-[#64748b]">Los valores «según sistema» salen de tus ventas completadas hoy. Ingresa lo contado físicamente por método de pago.</p>
-          <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-[#f8fafc] text-[#475569]"><tr>{["Método", "Según sistema", "Conteo físico", "Diferencia"].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
-            <tbody className="divide-y divide-[#f1f5f9]">{metodosIds.map((id) => { const sis = porMetodo[id] ?? 0; const f = fisico[id]; const dif = f === undefined ? null : round2(f - sis);
-              return <tr key={id}><td className="px-3 py-2">{metodoNombres[id] ?? id}</td><td className="px-3 py-2">{money(sis)}</td><td className="px-3 py-2 w-48"><input type="number" min={0} className={inputCls} value={f ?? ""} onChange={(e) => setFisico({ ...fisico, [id]: e.target.value === "" ? (undefined as any) : Math.max(0, Number(e.target.value)) })} aria-label={`Conteo ${metodoNombres[id] ?? id}`} /></td>
-                <td className="px-3 py-2">{dif === null ? "—" : <Badge tone={Math.abs(dif) < 1 ? "green" : "red"}>{money(dif)}</Badge>}</td></tr>; })}</tbody></table></div>
-          <div className="text-right space-y-1 text-sm"><p>Ventas − egresos: <b>{money(totalVentas - totalEgresos)}</b></p><p>Conteo físico total: <b>{money(totalFisico)}</b></p><p>Diferencia general: <b className={Math.abs(diferencia) < 1 ? "text-emerald-600" : "text-red-600"}>{money(diferencia)}</b></p></div>
-          <div className="flex justify-end"><button className={btn.primary} onClick={cerrar} disabled={saving}><Lock className="h-4 w-4" />{saving ? "Cerrando…" : "Cerrar caja"}</button></div>
-        </Card>)}
+        <Card className="space-y-4 p-5">
+          <div className="flex items-start gap-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950">
+            <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>El arqueo incluye tus ventas completadas y tus egresos de hoy. Los egresos se descuentan del efectivo esperado y el cierre guarda cabecera y detalle en una sola transacción.</p>
+          </div>
+          {!metodos.loading && !metodos.error && !metodosIds.length && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No hay métodos de pago configurados para hacer el arqueo.</p>
+          )}
+          {metodos.error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{metodos.error}</p>}
+          {(ventas.error || egresos.error) && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <span>No se pudo cargar toda la información financiera; vuelve a intentarlo antes de cerrar.</span>
+              <button className={btn.secondary} onClick={() => { ventas.reload(); egresos.reload(); }}>Reintentar</button>
+            </div>
+          )}
+          {distribucionInvalida && !ventas.error && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Las formas de pago asociadas a las ventas no coinciden con el catálogo o con su total. El cierre se habilitará al corregirlo.</p>}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-[#f8fafc] text-[#475569]">
+                <tr>{["Método", "Según sistema", "Conteo físico", "Diferencia"].map((header) => <th key={header} className="px-3 py-2 text-left font-medium">{header}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-[#f1f5f9]">
+                {metodosIds.map((id) => {
+                  const montoSistema = round2((ventasPorMetodo[id] ?? 0) - (id === efectivoID ? totalEgresos : 0));
+                  const montoFisico = fisico[id];
+                  const diferenciaMetodo = montoFisico === undefined ? null : round2(montoFisico - montoSistema);
+                  return (
+                    <tr key={id}>
+                      <td className="px-3 py-2">{metodoNombres[id] ?? id}</td>
+                      <td className="px-3 py-2">{money(montoSistema)}</td>
+                      <td className="w-48 px-3 py-2">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          className={inputCls}
+                          value={montoFisico ?? ""}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            const value = raw === "" ? undefined : Number(raw);
+                            setFisico((current) => ({ ...current, [id]: value === undefined || (Number.isFinite(value) && value >= 0) ? value : undefined }));
+                          }}
+                          aria-label={`Conteo ${metodoNombres[id] ?? id}`}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        {diferenciaMetodo === null ? "—" : <Badge tone={Math.abs(diferenciaMetodo) < 0.01 ? "green" : "red"}>{money(diferenciaMetodo)}</Badge>}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!metodosIds.length && <tr><td colSpan={4} className="px-3 py-8 text-center text-[#64748b]">Configura métodos de pago para iniciar el cierre.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="grid gap-3 border-t border-[#e2e8f0] pt-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+            <Summary label="Ventas del sistema" value={money(totalVentas)} />
+            <Summary label="Egresos" value={money(totalEgresos)} />
+            <Summary label="Conteo físico" value={money(totalFisico)} />
+            <Summary label="Diferencia general" value={money(diferencia)} emphasized={Math.abs(diferencia) >= 0.01} />
+          </div>
+          <div className="flex justify-end">
+            <button className={btn.primary} onClick={cerrarCaja} disabled={saving || ventas.loading || egresos.loading || metodos.loading || !!ventas.error || !!egresos.error || !!metodos.error || distribucionInvalida || !metodosIds.length}>
+              <Lock className="h-4 w-4" />{saving ? "Cerrando…" : "Cerrar caja e imprimir"}
+            </button>
+          </div>
+        </Card>
+      )}
 
-      {tab === "historial" && <DataTable rows={cierres.data} columns={ciCols} rowKey={(c) => c.cierreID} loading={cierres.loading} error={cierres.error} onRetry={cierres.reload} searchText={(c) => `${c.cierreID} ${cajero(c.cajeroID)}`} emptyTitle="Sin cierres"
-        rowActions={(c) => <button className={btn.ghost} onClick={() => verCierre(c)} title="Imprimir arqueo"><Printer className="h-4 w-4" /></button>} />}
+      {tab === "historial" && (
+        <DataTable
+          rows={cierres.data === null ? null : cierresFiltrados}
+          columns={cierreCols}
+          rowKey={(item) => item.cierreID}
+          loading={cierres.loading}
+          error={cierres.error}
+          onRetry={cierres.reload}
+          emptyTitle="Sin cierres"
+          emptyHint="No hay cierres que coincidan con el período y la búsqueda."
+          filters={
+            <div className="grid flex-1 grid-cols-2 gap-2 xl:grid-cols-3">
+              <label className="text-xs text-[#64748b]">Desde<input type="date" value={desde} onChange={(event) => setDesde(event.target.value)} className={inputCls} /></label>
+              <label className="text-xs text-[#64748b]">Hasta<input type="date" value={hasta} onChange={(event) => setHasta(event.target.value)} className={inputCls} /></label>
+              <label className="text-xs text-[#64748b]"><span className="flex items-center gap-1"><Search className="h-3 w-3" />Buscar</span>
+                <input value={busquedaCierres} onChange={(event) => setBusquedaCierres(event.target.value)} placeholder="N.º de cierre o cajero" className={inputCls} />
+              </label>
+            </div>
+          }
+          toolbar={
+            <button className={btn.secondary} onClick={() => setPrintDoc({ tipo: "historial", cierres: cierresFiltrados, desde, hasta })} disabled={!cierresFiltrados.length}>
+              <FileText className="h-4 w-4" />Historial PDF
+            </button>
+          }
+          rowActions={(cierre) => (
+            <button className={btn.ghost} onClick={() => void verCierre(cierre)} title="Imprimir arqueo de este cierre" aria-label={`Imprimir cierre ${cierre.cierreID}`}>
+              <Printer className="h-4 w-4" />
+            </button>
+          )}
+        />
+      )}
 
-      <Modal open={!!nuevo} onClose={() => !saving && setNuevo(null)} title="Nuevo egreso" footer={<><button className={btn.secondary} onClick={() => setNuevo(null)} disabled={saving}>Cancelar</button><button className={btn.primary} onClick={guardarEgreso} disabled={saving}>{saving ? "Guardando…" : "Registrar"}</button></>}>
-        {nuevo && <div className="space-y-3">
-          <Field label="Beneficiario (proveedor) *"><select className={inputCls} value={nuevo.beneficiarioID} onChange={(e) => setNuevo({ ...nuevo, beneficiarioID: e.target.value })}><option value="">Selecciona…</option>{(provs.data ?? []).map((p) => <option key={p.proveedorID} value={p.proveedorID}>{p.razonSocial}</option>)}</select></Field>
-          <Field label="Concepto *"><input className={inputCls} value={nuevo.concepto} onChange={(e) => setNuevo({ ...nuevo, concepto: e.target.value })} /></Field>
-          <Field label="Monto *"><input type="number" min={0} className={inputCls} value={nuevo.monto || ""} onChange={(e) => setNuevo({ ...nuevo, monto: Number(e.target.value) })} /></Field></div>}
+      <Modal
+        open={!!nuevo}
+        onClose={() => !saving && setNuevo(null)}
+        title="Registrar egreso"
+        footer={
+          <>
+            <button className={btn.secondary} onClick={() => setNuevo(null)} disabled={saving}>Cancelar</button>
+            <button className={btn.primary} onClick={guardarEgreso} disabled={saving || beneficiarios.loading || !!beneficiarios.error}>
+              {saving ? "Guardando…" : "Registrar egreso"}
+            </button>
+          </>
+        }
+      >
+        {nuevo && (
+          <div className="space-y-3">
+            {beneficiarios.error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">No se pudo cargar el catálogo de beneficiarios: {beneficiarios.error}</p>}
+            <Field label="Beneficiario *">
+              <select value={nuevo.beneficiarioID} onChange={(event) => setNuevo({ ...nuevo, beneficiarioID: event.target.value })} className={inputCls} disabled={beneficiarios.loading || !!beneficiarios.error}>
+                <option value="">Selecciona un beneficiario…</option>
+                {(beneficiarios.data ?? []).map((item) => <option key={item.beneficiarioID} value={item.beneficiarioID}>{item.nombreCompleto} · {item.tipoBeneficiario}</option>)}
+              </select>
+            </Field>
+            <Field label="Concepto *">
+              <input value={nuevo.concepto} onChange={(event) => setNuevo({ ...nuevo, concepto: event.target.value })} maxLength={250} className={inputCls} placeholder="Describe el motivo del egreso" />
+            </Field>
+            <Field label="Monto *">
+              <input type="number" min={0.01} step="0.01" value={nuevo.monto || ""} onChange={(event) => setNuevo({ ...nuevo, monto: event.target.value === "" ? 0 : Number(event.target.value) })} className={inputCls} />
+            </Field>
+          </div>
+        )}
       </Modal>
-      <PrintModal open={!!print} onClose={() => setPrint(null)} title={print?.c.cierreID ?? ""}>{print && <CierreCajaPrint cierre={print.c} lineas={print.l} cajero={cajero(print.c.cajeroID)} metodos={metodoNombres} />}</PrintModal>
+
+      <PrintModal open={!!printDoc} onClose={cerrarPrintModal} title={tituloImpresion}>
+        {printDoc?.tipo === "egresos" && (
+          <EgresosPrint
+            egresos={printDoc.egresos}
+            beneficiarios={nombresBeneficiarios}
+            usuarios={nombresUsuarios}
+            desde={printDoc.desde}
+            hasta={printDoc.hasta}
+            comprobante={printDoc.comprobante}
+          />
+        )}
+        {printDoc?.tipo === "cierre" && (
+          <CierreCajaPrint cierre={printDoc.cierre} lineas={printDoc.lineas} cajero={nombreUsuario(printDoc.cierre.cajeroID)} metodos={metodoNombres} />
+        )}
+        {printDoc?.tipo === "historial" && (
+          <HistorialCierresPrint cierres={printDoc.cierres} cajeros={nombresUsuarios} desde={printDoc.desde} hasta={printDoc.hasta} />
+        )}
+      </PrintModal>
     </div>
   );
+}
+
+function Summary({ label, value, emphasized = false }: { label: string; value: string; emphasized?: boolean }) {
+  return <div><p className="text-xs text-[#64748b]">{label}</p><p className={`font-semibold ${emphasized ? "text-red-600" : "text-[#1e293b]"}`}>{value}</p></div>;
 }

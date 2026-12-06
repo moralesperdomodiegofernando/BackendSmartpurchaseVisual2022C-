@@ -1,5 +1,5 @@
 // Tipos alineados 1:1 con los modelos C# de Smartpurchase/Models (System.Text.Json -> camelCase)
-export interface Producto { productoID: string; codigoBarras: string; nombreProducto: string; categoriaID: number; marcaID: number; proveedorID: string; impuestoID: string; stockActual: number; costoPonderado: number; precioVenta: number; activo: boolean; fechaCreacion?: string; }
+export interface Producto { productoID: string; codigoBarras: string; nombreProducto: string; categoriaID: number; marcaID: number; proveedorID: string; impuestoID: string; stockActual: number; costoPonderado: number; precioVenta: number; activo: boolean; fechaCreacion?: string; nombreCategoria?: string; nombreMarca?: string; }
 export interface Categoria { categoriaID: number; nombreCategoria: string; }
 export interface Marca { marcaID: number; nombreMarca: string; }
 export interface ImpuestoDIAN { impuestoID: string; concepto: string; porcentaje: number; activo: boolean; }
@@ -34,7 +34,8 @@ export interface LineaDevolucionCompra { devolucionCompraDetalleID?: number; dev
 export interface DevolucionCompra { devolucionCompraID: string; facturaCompraID: string; usuarioID: string; fechaDevolucion: string; motivo: string; totalDevuelto: number; detalles: LineaDevolucionCompra[]; }
 export interface MovimientoKardex { movimientoID: number; productoID: string; tipoMovimiento: string; cantidad: number; costoUnitario: number; saldoAnterior: number; saldoNuevo: number; motivo: string; referenciaDocumento: string; fechaMovimiento: string; usuarioID: string; }
 export interface Egreso { egresoID: number; beneficiarioID: string; usuarioID: string; concepto: string; monto: number; fechaEgreso: string; beneficiarioNombre?: string | null; tipoBeneficiario?: string | null; }
-export interface CierreCaja { cierreID: string; cajeroID: string; fechaCierre: string; totalVentasSistema: number; totalEgresos: number; totalFisico: number; diferenciaGeneral: number; efectivoFinal: number; estado: string; }
+export interface Beneficiario { beneficiarioID: string; tipoBeneficiario: string; nombreCompleto: string; telefono: string; direccion: string; }
+export interface CierreCaja { cierreID: string; cajeroID: string; fechaCierre: string; totalVentasSistema: number; totalEgresos: number; totalFisico: number; diferenciaGeneral: number; efectivoFinal: number; estado: string; detalles?: CajaReconciliacion[]; }
 export interface CajaReconciliacion { reconciliacionID?: number; cierreID: string; metodoPagoID: string; montoSistema: number; montoFisico: number; diferencia: number; estadoLinea: string; }
 
 export interface SesionUsuario { usuarioID: string; nombreCompleto: string; email: string; rolID: number; rolNombre?: string; permisos: string[]; }
