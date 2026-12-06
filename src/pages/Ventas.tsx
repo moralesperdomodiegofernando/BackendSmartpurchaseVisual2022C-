@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Eye, Plus, Printer } from "lucide-react";
+import { Eye, Plus, Printer, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../auth/AuthContext";
 import { useAsync } from "../lib/useAsync";
@@ -10,6 +10,7 @@ import { registrarMovimientos } from "../services/inventario";
 import { useCatalogs } from "../components/common/useCatalogs";
 import { DataTable, type Column } from "../components/common/DataTable";
 import { Badge, Field, Modal, PageHeader, btn, inputCls } from "../components/common/ui";
+import { CrearClienteRapido } from "../components/common/TerceroQuickCreate";
 import { impuestoIDDeProducto, LineItemsEditor, tasaDeImpuesto, TotalesBox } from "../components/common/LineItemsEditor";
 import { PrintModal } from "../components/print/PrintModal";
 import { DocumentoComercial, type DocData } from "../components/print/DocumentoComercial";
@@ -77,6 +78,33 @@ const getDetallesVenta = (v: any): any[] => {
   return [];
 };
 
+const ajustarLineasAlTotal = (lineas: LineaCalc[], totalObjetivo: number | null): LineaCalc[] => {
+  const totalActual = calcTotales(lineas).total;
+  if (totalObjetivo === null || !Number.isFinite(totalObjetivo) || totalObjetivo <= 0 || totalActual <= 0) {
+    return lineas;
+  }
+
+  const ajustadas = lineas.map((linea) => ({
+    ...linea,
+    precioUnitario: round2(linea.precioUnitario * (totalObjetivo / totalActual)),
+  }));
+  const diferencia = round2(totalObjetivo - calcTotales(ajustadas).total);
+  if (Math.abs(diferencia) > 0.01) {
+    for (let i = ajustadas.length - 1; i >= 0; i--) {
+      const linea = ajustadas[i];
+      const multiplicadorPrecio =
+        linea.cantidad * (1 + linea.ivaPct / 100) * (1 - linea.descuentoPct / 100);
+      if (multiplicadorPrecio <= 0) continue;
+      ajustadas[i] = {
+        ...linea,
+        precioUnitario: round2(linea.precioUnitario + diferencia / multiplicadorPrecio),
+      };
+      break;
+    }
+  }
+  return ajustadas;
+};
+
 const normalizeVenta = (raw: any): VentaRow => {
   const facturaID = getFacturaId(raw);
   const clienteID = getClienteId(raw);
@@ -115,10 +143,12 @@ export default function Ventas() {
   const [open, setOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const [clienteID, setClienteID] = useState("");
+  const [crearClienteOpen, setCrearClienteOpen] = useState(false);
   const [pagos, setPagos] = useState<PagoVenta[]>([{ metodoPagoID: "", monto: 0 }]);
   const [lineas, setLineas] = useState<LineaCalc[]>([]);
   const [productosDetalle, setProductosDetalle] = useState<Record<string, Producto>>({});
   const [cotRef, setCotRef] = useState("");
+  const [cotizacionTotalObjetivo, setCotizacionTotalObjetivo] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [doc, setDoc] = useState<DocData | null>(null);
 
@@ -152,14 +182,14 @@ export default function Ventas() {
     return () => { vigente = false; };
   }, [open, lineas, cat.productos, productosDetalle]);
 
-  const lineasActualizadas = useMemo(
-    () => lineas.map((l) => {
+  const lineasActualizadas = useMemo(() => {
+    const conImpuestoActual = lineas.map((l) => {
       const p = productosDetalle[l.productoID] ?? cat.productos.find((producto) => producto.productoID === l.productoID);
       const tasa = tasaDeImpuesto(cat.impuestos, impuestoIDDeProducto(p));
       return tasa !== undefined ? { ...l, ivaPct: tasa } : l;
-    }),
-    [lineas, productosDetalle, cat.productos, cat.impuestos]
-  );
+    });
+    return ajustarLineasAlTotal(conImpuestoActual, cotizacionTotalObjetivo);
+  }, [lineas, productosDetalle, cat.productos, cat.impuestos, cotizacionTotalObjetivo]);
   const totales = useMemo(() => calcTotales(lineasActualizadas), [lineasActualizadas]);
 
   useEffect(() => {
@@ -200,37 +230,49 @@ export default function Ventas() {
     setPagos([{ metodoPagoID: "", monto: 0 }]);
     setLineas([]);
     setCotRef("");
+    setCotizacionTotalObjetivo(null);
   };
 
   const cargarCotizacion = async (id: string) => {
     setCotRef(id);
-    if (!id) return;
+    if (!id) {
+      setCotizacionTotalObjetivo(null);
+      return;
+    }
     try {
       const q: any = await cotizacionesApi.get(id);
+      const qListado: any = (cotizaciones.data ?? []).find(
+        (item: any) => String(item.cotizacionID ?? item.cotizacionId ?? item.id_cotizacion ?? "") === id
+      );
       const qCliente = String(q?.clienteID ?? q?.clienteId ?? q?.id_cliente ?? "");
       const qDetalles = Array.isArray(q?.detalles) ? q.detalles : [];
+      const totalDetalle = Number(q?.total);
+      const qTotal =
+        Number.isFinite(totalDetalle) && totalDetalle > 0
+          ? totalDetalle
+          : Number(qListado?.total);
       if (qCliente) setClienteID(qCliente);
-      setLineas(
-        qDetalles.map((d: any) => {
-          const prodId = String(d?.productoID ?? d?.productoId ?? d?.id_producto ?? "");
-          const p = cat.productos.find((x: any) => String(x.productoID ?? x.productoId ?? "") === prodId);
-          const cantidad = Number(d?.cantidad ?? 1);
-          const precioUnitario = Number(d?.precioUnitario ?? d?.precio ?? 0);
-          const subtotal = Number(d?.subtotal ?? cantidad * precioUnitario);
-          const bruto = cantidad * precioUnitario;
-          return {
-            productoID: prodId,
-            codigo: p?.codigoBarras || prodId,
-            descripcion: p?.nombreProducto ?? d?.descripcion ?? prodId,
-            cantidad,
-            precioUnitario,
-            descuentoPct:
-              bruto > 0 ? Math.max(0, Math.round(((bruto - subtotal) / bruto) * 10000) / 100) : 0,
-            ivaPct: Number(d?.porcentajeIVA ?? d?.iva ?? 0),
-            stockDisponible: p?.stockActual,
-          };
-        })
-      );
+      setCotizacionTotalObjetivo(Number.isFinite(qTotal) && qTotal > 0 ? qTotal : null);
+      const lineasCotizacion: LineaCalc[] = qDetalles.map((d: any) => {
+        const prodId = String(d?.productoID ?? d?.productoId ?? d?.id_producto ?? "");
+        const p = cat.productos.find((x: any) => String(x.productoID ?? x.productoId ?? "") === prodId);
+        const cantidad = Number(d?.cantidad ?? 1);
+        const precioUnitario = Number(d?.precioUnitario ?? d?.precio ?? 0);
+        const subtotal = Number(d?.subtotal ?? cantidad * precioUnitario);
+        const bruto = cantidad * precioUnitario;
+        return {
+          productoID: prodId,
+          codigo: p?.codigoBarras || prodId,
+          descripcion: p?.nombreProducto ?? d?.descripcion ?? prodId,
+          cantidad,
+          precioUnitario,
+          descuentoPct:
+            bruto > 0 ? Math.max(0, Math.round(((bruto - subtotal) / bruto) * 10000) / 100) : 0,
+          ivaPct: tasaDeImpuesto(cat.impuestos, impuestoIDDeProducto(p)) ?? Number(d?.porcentajeIVA ?? d?.iva ?? 0),
+          stockDisponible: p?.stockActual,
+        };
+      });
+      setLineas(lineasCotizacion);
       toast.success(`Cotización ${id} cargada. Revisa precios y stock antes de facturar.`);
     } catch {
       /* toast global */
@@ -279,15 +321,16 @@ export default function Ventas() {
         ventasApi.list(),
         productosApi.list(),
         impuestosApi.list(),
-        Promise.all(lineas.map((l) => productosApi.get(l.productoID))),
+        Promise.all(lineasActualizadas.map((l) => productosApi.get(l.productoID))),
       ]);
-      const lineasParaFacturar = lineas.map((l, index) => {
+      const lineasConTarifaActual = lineasActualizadas.map((l, index) => {
         const producto = productosCompletos[index];
         const impuestoID = impuestoIDDeProducto(producto);
         const tasa = tasaDeImpuesto(impuestos, impuestoID);
         if (tasa === undefined) throw new Error(`No se encontró la tarifa del impuesto «${impuestoID || "sin código"}» para «${l.descripcion}».`);
         return { ...l, ivaPct: tasa };
       });
+      const lineasParaFacturar = ajustarLineasAlTotal(lineasConTarifaActual, cotizacionTotalObjetivo);
       const totalesFacturar = calcTotales(lineasParaFacturar);
       const pagosFacturar = pagos.map((p) => ({ metodoPagoID: p.metodoPagoID, monto: round2(p.monto) }));
       if (pagosFacturar.length === 1) pagosFacturar[0].monto = totalesFacturar.total;
@@ -472,18 +515,17 @@ export default function Ventas() {
         <div className="space-y-4">
           <div className="grid md:grid-cols-2 gap-3">
             <Field label="Cliente *">
-              <select className={inputCls} value={clienteID} onChange={(e) => setClienteID(e.target.value)}>
-                <option value="">Selecciona…</option>
-                {cat.clientes.map((c: any) => {
-                  const id = String(c.clienteID ?? c.clienteId ?? c.id_cliente ?? "");
-                  const nombre = c.nombreCompleto ?? c.NombreCompleto ?? id;
-                  return (
-                    <option key={id} value={id}>
-                      {nombre} · {id}
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="flex items-center gap-2">
+                <select className={inputCls} value={clienteID} onChange={(e) => setClienteID(e.target.value)}>
+                  <option value="">Selecciona…</option>
+                  {cat.clientes.map((c: any) => {
+                    const id = String(c.clienteID ?? c.clienteId ?? c.id_cliente ?? "");
+                    const nombre = c.nombreCompleto ?? c.NombreCompleto ?? id;
+                    return <option key={id} value={id}>{nombre} · {id}</option>;
+                  })}
+                </select>
+                <button type="button" className={btn.secondary} onClick={() => setCrearClienteOpen(true)}><UserPlus className="h-4 w-4" />Crear</button>
+              </div>
             </Field>
             <Field label="Importar desde cotización">
               <select className={inputCls} value={cotRef} onChange={(e) => cargarCotizacion(e.target.value)}>
@@ -568,12 +610,15 @@ export default function Ventas() {
             </p>
           </section>
           {cat.clientes.length === 0 && !cat.loading && (
-            <p className="text-xs text-[#b45309]">No hay clientes. Créalos en «Clientes y Proveedores».</p>
+            <p className="text-xs text-[#b45309]">No hay clientes todavía. Usa «Crear» para registrar uno sin salir de la venta.</p>
           )}
           <LineItemsEditor
             modo="venta"
             lineas={lineasActualizadas}
-            onChange={setLineas}
+            onChange={(nuevasLineas) => {
+              setCotizacionTotalObjetivo(null);
+              setLineas(nuevasLineas);
+            }}
             productos={cat.productos.map((producto) =>
               productosDetalle[producto.productoID] ?? producto
             )}
@@ -583,6 +628,11 @@ export default function Ventas() {
         </div>
       </Modal>
 
+      <CrearClienteRapido
+        open={crearClienteOpen}
+        onClose={() => setCrearClienteOpen(false)}
+        onCreated={({ id }) => { cat.reloadClientes(); setClienteID(id); }}
+      />
       <PrintModal open={!!doc} onClose={() => setDoc(null)} title={doc?.numero ?? ""}>
         {doc && <DocumentoComercial d={doc} />}
       </PrintModal>

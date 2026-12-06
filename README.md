@@ -20,12 +20,17 @@ Antes: levantar el backend (`Smartpurchase`) con el perfil **http** (`http://loc
 | `VITE_FRONTEND_WRITES_KARDEX` | `false` = los procedimientos almacenados mueven el stock; `true` = el frontend registra los movimientos de Kardex |
 
 ## ⚠️ Prueba obligatoria de 2 minutos (define `VITE_FRONTEND_WRITES_KARDEX`)
-El repositorio del backend **no incluye scripts SQL**, así que no es posible saber si `sp_RegistrarVentaDetalle`, `sp_RegistrarDevolucion` o `sp_ActualizarOrdenCompra` modifican `Productos.StockActual` y escriben en el Kardex.
+Antes de cambiar `VITE_FRONTEND_WRITES_KARDEX`, confirma si `sp_RegistrarVentaDetalle`, `sp_RegistrarDevolucion` o `sp_ActualizarOrdenCompra` modifican `Productos.StockActual` y escriben en el Kardex.
 1. Anota el stock de un producto (Inventario → Existencias).
 2. Factura 1 unidad (Ventas → Nueva venta).
 3. Recarga Inventario: ¿bajó el stock y aparece una *Salida* en «Movimientos»?
    - **Sí** → deja `VITE_FRONTEND_WRITES_KARDEX=false`.
    - **No** → pon `true`. (Si lo pones en `true` y los SP ya lo hacen, el stock se descuenta dos veces.)
+
+   Las devoluciones de compra registran el movimiento de salida en el backend junto con la devolución; no dependen de esa variable.
+
+   ## Facturas y devoluciones de compra
+   Para habilitar el nuevo registro de facturas de compra y devoluciones a proveedor, ejecuta una vez el script `BACKEN/Smartpurchase/Database/20261204_CreateFacturasCompraYDevoluciones.sql` en la base de datos configurada para el backend. En **Compras / Orden de compra** se registran las facturas de proveedor; en **Devoluciones** se selecciona la factura y los productos/cantidades por devolver. Las rutas y permisos de los módulos existentes se conservan.
 
 ## Módulos y permisos
 `ModuloID` guardado en `UsuarioPermisos`: `cotizaciones, ventas, devoluciones, compras, kardex, catalogos, terceros, tesoreria, ajustes` (el Dashboard es siempre visible). Los usuarios cuyo rol contenga «admin» ven todo.

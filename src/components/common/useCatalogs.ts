@@ -12,6 +12,6 @@ export function useCatalogs() {
   return {
     productos: productos.data ?? [], impuestos: impuestos.data ?? [], clientes: clientes.data ?? [], proveedores: proveedores.data ?? [], metodos: metodos.data ?? [],
     loading: all.some((x) => x.loading), error: all.find((x) => x.error)?.error ?? null,
-    reload: () => all.forEach((x) => x.reload()), reloadProductos: productos.reload, reloadClientes: clientes.reload,
+    reload: () => all.forEach((x) => x.reload()), reloadProductos: productos.reload, reloadClientes: clientes.reload, reloadProveedores: proveedores.reload,
   };
 }

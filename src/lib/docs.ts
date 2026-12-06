@@ -1,4 +1,4 @@
-import type { Cliente, Cotizacion, Devolucion, Venta, Producto, MetodoPago, OrdenCompra, Proveedor, ImpuestoDIAN, Usuario } from "../types";
+import type { Cliente, Cotizacion, Devolucion, DevolucionCompra, FacturaCompra, Venta, Producto, MetodoPago, OrdenCompra, Proveedor, ImpuestoDIAN, Usuario } from "../types";
 import { desdeLineaGuardada, type LineaImprimible } from "./totals";
 import { money, round2 } from "./format";
 import type { DocData } from "../components/print/DocumentoComercial";
@@ -172,39 +172,131 @@ export function cotizacionADoc(q: Cotizacion, o: { clientes: Cliente[]; producto
   };
 }
 
-/** OC: el backend guarda costoUnitario y totalLinea. Se asume totalLinea = (cant*costo - descuento) + IVA.
- *  base = totalLinea/(1+IVA) ; descuento = cant*costo - base. La tarifa IVA sale del impuesto ACTUAL del producto. */
+/** Prioriza la tasa y base guardadas en la OC; para registros antiguos, deriva el IVA del producto. */
 export function ordenADoc(oc: OrdenCompra, o: { proveedores: Proveedor[]; productos: Producto[]; impuestos: ImpuestoDIAN[]; usuarios: Usuario[] }): DocData {
   const p = o.proveedores.find((x) => x.proveedorID === oc.proveedorID);
   const lineas: LineaImprimible[] = oc.detalles.map((d) => {
     const pr = prod(o.productos, d.productoID);
-    const pct = o.impuestos.find((i) => i.impuestoID === pr?.impuestoID)?.porcentaje ?? 0;
-    const base = round2(d.totalLinea / (1 + pct / 100));
-    return desdeLineaGuardada({ cantidad: d.cantidadSolicitada, precioUnitario: d.costoUnitario, porcentajeIVA: pct, subtotal: base, total: d.totalLinea }, pr?.codigoBarras || d.productoID, pr?.nombreProducto ?? d.productoID);
+    const producto = pr as (Producto & { impuestoId?: string; ImpuestoID?: string }) | undefined;
+    const impuestoID = String(producto?.impuestoID ?? producto?.impuestoId ?? producto?.ImpuestoID ?? "").trim().toLowerCase();
+    const impuesto = o.impuestos.find((item) =>
+      String((item as ImpuestoDIAN & { impuestoId?: string; ImpuestoID?: string }).impuestoID ??
+        (item as ImpuestoDIAN & { impuestoId?: string; ImpuestoID?: string }).impuestoId ??
+        (item as ImpuestoDIAN & { impuestoId?: string; ImpuestoID?: string }).ImpuestoID ?? "").trim().toLowerCase() === impuestoID
+    ) as (ImpuestoDIAN & { Porcentaje?: number }) | undefined;
+    const porcentajeGuardado = numero(d, "porcentajeIVA", "porcentajeIva");
+    const porcentajeCatalogo = Number(impuesto?.porcentaje ?? impuesto?.Porcentaje);
+    const pct = porcentajeGuardado ?? (Number.isFinite(porcentajeCatalogo) ? porcentajeCatalogo : 0);
+    const baseGuardada = numero(d, "subtotal", "subTotal");
+    const base = baseGuardada ?? round2(d.totalLinea / (1 + pct / 100));
+    const brutoGuardado = d.cantidadSolicitada * d.costoUnitario;
+    const relacionTotal = brutoGuardado > 0 ? d.totalLinea / brutoGuardado : 0;
+    const costoIncluiaIVA = baseGuardada === undefined && porcentajeGuardado === undefined && pct > 0 &&
+      relacionTotal <= 1.005;
+    const costoUnitarioBase = costoIncluiaIVA ? round2(d.costoUnitario / (1 + pct / 100)) : d.costoUnitario;
+    return desdeLineaGuardada({ cantidad: d.cantidadSolicitada, precioUnitario: costoUnitarioBase, porcentajeIVA: pct, subtotal: base, total: d.totalLinea }, pr?.codigoBarras || d.productoID, pr?.nombreProducto ?? d.productoID);
   });
   return {
     titulo: "Orden de compra", numero: oc.ordenCompraID, fecha: valorFecha(oc, "fechaEmision", "FechaEmision", "fecha", "Fecha"), estado: oc.estado,
     tercero: { rol: "Proveedor", nombre: p?.razonSocial ?? oc.proveedorID, id: oc.proveedorID, direccion: p?.direccion, telefono: p?.telefono, correo: p?.correo },
-    lineas, usuario: user(o.usuarios, oc.usuarioID), firmas: ["Elaboró", "Autorizó", "Proveedor (recibido)"],
+    lineas, usuario: user(o.usuarios, oc.usuarioID), firmas: ["Elaboró", "Autorizó", "Proveedor (recibido)"], retenciones: oc.retenciones,
+  };
+}
+
+export function facturaCompraADoc(factura: FacturaCompra, o: { proveedores: Proveedor[]; productos: Producto[]; usuarios: Usuario[] }): DocData {
+  const proveedor = o.proveedores.find((x) => x.proveedorID === factura.proveedorID);
+  return {
+    titulo: "Factura de compra",
+    numero: factura.numeroFacturaProveedor,
+    fecha: valorFecha(factura, "fechaFactura", "FechaFactura", "fecha", "Fecha"),
+    tercero: { rol: "Proveedor", nombre: factura.proveedorNombre || proveedor?.razonSocial || factura.proveedorID, id: factura.proveedorNit || factura.proveedorID, direccion: proveedor?.direccion, telefono: proveedor?.telefono, correo: proveedor?.correo },
+    lineas: factura.detalles.map((detalle) => {
+      const producto = prod(o.productos, detalle.productoID);
+      return desdeLineaGuardada(
+        { cantidad: detalle.cantidad, precioUnitario: detalle.costoUnitario, porcentajeIVA: detalle.porcentajeIVA, subtotal: detalle.subtotal, total: detalle.total },
+        producto?.codigoBarras || detalle.productoID,
+        producto?.nombreProducto ?? detalle.descripcion ?? detalle.productoID
+      );
+    }),
+    referencia: { etiqueta: "Registro interno", valor: factura.facturaCompraID },
+    nota: factura.observaciones || undefined,
+    usuario: user(o.usuarios, factura.usuarioID),
+    retenciones: factura.retenciones,
   };
 }
 
 export function devolucionADoc(dv: Devolucion, venta: Venta | null, o: { clientes: Cliente[]; productos: Producto[]; metodos: MetodoPago[]; usuarios: Usuario[] }): DocData {
   const c = o.clientes.find((x) => x.clienteID === venta?.clienteID);
   const lineas: LineaImprimible[] = dv.detalles.map((d) => {
-    const orig = venta?.detalles.find((x) => x.productoID === d.productoID);
+    const originales = venta?.detalles.filter((x) => x.productoID === d.productoID) ?? [];
+    const cantidadOriginal = originales.reduce((suma, linea) => suma + linea.cantidad, 0);
     const pr = prod(o.productos, d.productoID);
-    const cod = pr?.codigoBarras || d.productoID, desc = pr?.nombreProducto ?? d.productoID;
-    if (orig && orig.cantidad > 0) { // proporción de la línea original devuelta (conserva descuento e IVA reales)
-      const f = d.cantidad / orig.cantidad;
-      return desdeLineaGuardada({ cantidad: d.cantidad, precioUnitario: orig.precioUnitario, porcentajeIVA: orig.porcentajeIVA, subtotal: round2(orig.subtotal * f), total: round2(orig.total * f) }, cod, desc);
+    const cod = pr?.codigoBarras || d.productoID, desc = pr?.nombreProducto ?? originales.find((linea) => linea.descripcion)?.descripcion ?? d.productoID;
+    if (cantidadOriginal > 0) {
+      const proporcion = d.cantidad / cantidadOriginal;
+      const base = originales.reduce((suma, linea) => suma + linea.subtotal, 0);
+      const total = originales.reduce((suma, linea) => suma + linea.total, 0);
+      const bruto = originales.reduce((suma, linea) => suma + linea.precioUnitario * linea.cantidad, 0);
+      const iva = originales.reduce((suma, linea) => suma + linea.porcentajeIVA * linea.cantidad, 0) / cantidadOriginal;
+      return desdeLineaGuardada({
+        cantidad: d.cantidad,
+        precioUnitario: bruto / cantidadOriginal,
+        porcentajeIVA: iva,
+        subtotal: round2(base * proporcion),
+        total: round2(total * proporcion),
+      }, cod, desc);
     }
     return desdeLineaGuardada({ cantidad: d.cantidad, precioUnitario: d.cantidad ? d.montoDevuelto / d.cantidad : 0, porcentajeIVA: 0, subtotal: d.montoDevuelto, total: d.montoDevuelto }, cod, desc);
   });
   return {
     titulo: "Devolución / Nota crédito", numero: dv.devolucionID, fecha: valorFecha(dv, "fechaDevolucion", "FechaDevolucion", "fecha", "Fecha"),
-    tercero: { rol: "Cliente", nombre: c?.nombreCompleto ?? venta?.clienteID ?? "—", id: venta?.clienteID ?? "—", direccion: c?.direccion, telefono: c?.telefono, correo: c?.correo },
+    tercero: { rol: "Cliente", nombre: venta?.nombreCliente || c?.nombreCompleto || venta?.clienteID || "—", id: venta?.nitCliente || venta?.clienteID || "—", direccion: c?.direccion, telefono: c?.telefono, correo: c?.correo },
     lineas, referencia: { etiqueta: "Factura origen", valor: dv.facturaID }, motivo: dv.motivo, metodoPago: venta ? metodo(o.metodos, venta.metodoPagoID) : undefined, usuario: user(o.usuarios, dv.usuarioID),
     firmas: ["Cliente", "Autorizó"],
+  };
+}
+
+export function devolucionCompraADoc(
+  dv: DevolucionCompra,
+  factura: FacturaCompra | null,
+  o: { proveedores: Proveedor[]; productos: Producto[]; usuarios: Usuario[] }
+): DocData {
+  const proveedor = o.proveedores.find((x) => x.proveedorID === factura?.proveedorID);
+  const lineas: LineaImprimible[] = dv.detalles.map((detalle) => {
+    const origen = (factura?.detalles ?? []).filter((linea) => linea.productoID === detalle.productoID);
+    const cantidadOrigen = origen.reduce((suma, linea) => suma + linea.cantidad, 0);
+    const subtotalOrigen = origen.reduce((suma, linea) => suma + linea.subtotal, 0);
+    const totalOrigen = origen.reduce((suma, linea) => suma + linea.total, 0);
+    const costoOrigen = origen.reduce((suma, linea) => suma + linea.costoUnitario * linea.cantidad, 0);
+    const porcentajeIVA = cantidadOrigen > 0
+      ? origen.reduce((suma, linea) => suma + linea.porcentajeIVA * linea.cantidad, 0) / cantidadOrigen
+      : 0;
+    const proporcion = cantidadOrigen > 0 ? detalle.cantidad / cantidadOrigen : 0;
+    const producto = prod(o.productos, detalle.productoID);
+    return desdeLineaGuardada({
+      cantidad: detalle.cantidad,
+      precioUnitario: cantidadOrigen > 0 ? costoOrigen / cantidadOrigen : detalle.montoDevuelto / Math.max(1, detalle.cantidad),
+      porcentajeIVA,
+      subtotal: cantidadOrigen > 0 ? round2(subtotalOrigen * proporcion) : detalle.montoDevuelto,
+      total: cantidadOrigen > 0 ? round2(totalOrigen * proporcion) : detalle.montoDevuelto,
+    }, producto?.codigoBarras || detalle.productoID, producto?.nombreProducto ?? origen.find((linea) => linea.descripcion)?.descripcion ?? detalle.productoID);
+  });
+  return {
+    titulo: "Devolución de compra / Nota crédito",
+    numero: dv.devolucionCompraID,
+    fecha: valorFecha(dv, "fechaDevolucion", "FechaDevolucion", "fecha", "Fecha"),
+    tercero: {
+      rol: "Proveedor",
+      nombre: factura?.proveedorNombre || proveedor?.razonSocial || factura?.proveedorID || "—",
+      id: factura?.proveedorNit || factura?.proveedorID || "—",
+      direccion: proveedor?.direccion,
+      telefono: proveedor?.telefono,
+      correo: proveedor?.correo,
+    },
+    lineas,
+    referencia: { etiqueta: "Factura de compra origen", valor: factura?.numeroFacturaProveedor ?? dv.facturaCompraID },
+    motivo: dv.motivo,
+    usuario: user(o.usuarios, dv.usuarioID),
+    firmas: ["Proveedor", "Autorizó"],
   };
 }

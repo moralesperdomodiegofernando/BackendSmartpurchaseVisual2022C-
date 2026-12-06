@@ -1,13 +1,39 @@
 import { round2 } from "./format";
 
 /** Línea editable en pantalla (venta/cotización/OC). Única fuente de verdad de los cálculos. */
-export interface LineaCalc { productoID: string; codigo: string; descripcion: string; cantidad: number; precioUnitario: number; descuentoPct: number; ivaPct: number; stockDisponible?: number; }
+export interface LineaCalc {
+  productoID: string;
+  codigo: string;
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  descuentoPct: number;
+  ivaPct: number;
+  impuestoID?: string;
+  stockDisponible?: number;
+  ivaIncluido?: boolean;
+  precioIVAIncluido?: number;
+  impuestoFijado?: boolean;
+}
 
 export interface LineaResultado { bruto: number; descuento: number; base: number; iva: number; total: number; }
 
-export function calcLinea(l: Pick<LineaCalc, "cantidad" | "precioUnitario" | "descuentoPct" | "ivaPct">): LineaResultado {
+type DatosLinea = Pick<LineaCalc, "cantidad" | "precioUnitario" | "descuentoPct" | "ivaPct" | "ivaIncluido" | "precioIVAIncluido">;
+
+export function calcLinea(l: DatosLinea): LineaResultado {
+  const porcentajeDescuento = Math.min(Math.max(l.descuentoPct, 0), 100) / 100;
+  if (l.ivaIncluido) {
+    const precioIVAIncluido = l.precioIVAIncluido ?? round2(l.precioUnitario * (1 + l.ivaPct / 100));
+    const brutoConIVA = round2(l.cantidad * precioIVAIncluido);
+    const bruto = round2(brutoConIVA / (1 + l.ivaPct / 100));
+    const descuento = round2(bruto * porcentajeDescuento);
+    const base = round2(bruto - descuento);
+    const descuentoConIVA = round2(brutoConIVA * porcentajeDescuento);
+    const total = round2(brutoConIVA - descuentoConIVA);
+    return { bruto, descuento, base, iva: round2(total - base), total };
+  }
   const bruto = round2(l.cantidad * l.precioUnitario);
-  const descuento = round2(bruto * (Math.min(Math.max(l.descuentoPct, 0), 100) / 100));
+  const descuento = round2(bruto * porcentajeDescuento);
   const base = round2(bruto - descuento);
   const iva = round2(base * (l.ivaPct / 100));
   return { bruto, descuento, base, iva, total: round2(base + iva) };
@@ -15,7 +41,7 @@ export function calcLinea(l: Pick<LineaCalc, "cantidad" | "precioUnitario" | "de
 
 export interface Totales { subtotalBruto: number; descuentos: number; baseGravable: number; iva: number; total: number; ivaPorTarifa: { tarifa: number; base: number; iva: number }[]; }
 
-export function calcTotales(lineas: Pick<LineaCalc, "cantidad" | "precioUnitario" | "descuentoPct" | "ivaPct">[]): Totales {
+export function calcTotales(lineas: DatosLinea[]): Totales {
   const acc: Totales = { subtotalBruto: 0, descuentos: 0, baseGravable: 0, iva: 0, total: 0, ivaPorTarifa: [] };
   const map = new Map<number, { base: number; iva: number }>();
   for (const l of lineas) {
@@ -28,6 +54,16 @@ export function calcTotales(lineas: Pick<LineaCalc, "cantidad" | "precioUnitario
   acc.baseGravable = round2(acc.baseGravable); acc.iva = round2(acc.iva); acc.total = round2(acc.total);
   acc.ivaPorTarifa = [...map.entries()].sort((a, b) => a[0] - b[0]).map(([tarifa, v]) => ({ tarifa, base: round2(v.base), iva: round2(v.iva) }));
   return acc;
+}
+
+export interface RetencionesCompra { reteFuente: boolean; reteICA: boolean; }
+export const RETEFUENTE_COMPRA_PORCENTAJE = 2.5;
+export const RETEICA_COMPRA_POR_MIL = 11.04;
+
+export function calcRetencionesCompra(t: Pick<Totales, "baseGravable" | "total">, seleccion: RetencionesCompra) {
+  const reteFuente = seleccion.reteFuente ? round2(t.baseGravable * RETEFUENTE_COMPRA_PORCENTAJE / 100) : 0;
+  const reteICA = seleccion.reteICA ? round2(t.baseGravable * RETEICA_COMPRA_POR_MIL / 1000) : 0;
+  return { reteFuente, reteICA, netoPagar: round2(t.total - reteFuente - reteICA) };
 }
 
 /**

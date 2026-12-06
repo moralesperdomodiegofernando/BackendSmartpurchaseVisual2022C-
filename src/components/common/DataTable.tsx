@@ -44,13 +44,13 @@ export function DataTable<T>({ rows, columns, rowKey, loading, error, onRetry, s
                     onClick={() => c.sort && setSort((s) => (s?.key === c.key ? { key: c.key, dir: (s.dir * -1) as 1 | -1 } : { key: c.key, dir: 1 }))}>
                     <span className="inline-flex items-center gap-1">{c.header}{sort?.key === c.key && (sort.dir === 1 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}</span>
                   </th>))}
-                {rowActions && <th className="px-4 py-2.5" />}
+                {rowActions && <th className="sticky right-0 z-10 bg-[#f8fafc] px-4 py-2.5" />}
               </tr></thead>
               <tbody className="divide-y divide-[#f1f5f9]">
                 {slice.map((r) => (
-                  <tr key={rowKey(r)} onClick={() => onRowClick?.(r)} className={`${onRowClick ? "cursor-pointer" : ""} hover:bg-[#f8fafc]`}>
+                  <tr key={rowKey(r)} onClick={() => onRowClick?.(r)} className={`group ${onRowClick ? "cursor-pointer" : ""} hover:bg-[#f8fafc]`}>
                     {columns.map((c) => <td key={c.key} className={`px-4 py-2.5 text-[#1e293b] ${ALIGN[c.align ?? "left"]} ${c.className ?? ""}`}>{c.render ? c.render(r) : String((r as any)[c.key] ?? "—")}</td>)}
-                    {rowActions && <td className="px-4 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>{rowActions(r)}</td>}
+                    {rowActions && <td className="sticky right-0 z-[1] bg-white px-4 py-2.5 text-right whitespace-nowrap group-hover:bg-[#f8fafc]" style={{ boxShadow: "-4px 0 8px rgba(15, 23, 42, 0.06)" }} onClick={(e) => e.stopPropagation()}>{rowActions(r)}</td>}
                   </tr>))}
               </tbody>
             </table>

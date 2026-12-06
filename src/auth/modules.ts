@@ -6,7 +6,7 @@ export const MODULES = [
   { id: "cotizaciones", path: "/cotizaciones", label: "Cotizaciones", icon: FileText },
   { id: "ventas", path: "/ventas", label: "Ventas / Facturación", icon: ShoppingCart },
   { id: "devoluciones", path: "/devoluciones", label: "Devoluciones", icon: Undo2 },
-  { id: "compras", path: "/compras", label: "Órdenes de Compra", icon: ShoppingBag },
+  { id: "compras", path: "/compras", label: "Compras / Orden de compra", icon: ShoppingBag },
   { id: "kardex", path: "/kardex", label: "Inventario / Kardex", icon: Package },
   { id: "catalogos", path: "/catalogos", label: "Catálogos", icon: BookOpen },
   { id: "terceros", path: "/terceros", label: "Clientes y Proveedores", icon: Users },

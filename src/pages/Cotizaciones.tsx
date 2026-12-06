@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pencil, Plus, Printer, Trash2, ShoppingCart } from "lucide-react";
+import { Pencil, Plus, Printer, Trash2, ShoppingCart, UserPlus } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useAuth } from "../auth/AuthContext";
@@ -9,6 +9,7 @@ import { errorMessage } from "../services/api";
 import { useCatalogs } from "../components/common/useCatalogs";
 import { DataTable, type Column } from "../components/common/DataTable";
 import { Field, Modal, PageHeader, btn, inputCls } from "../components/common/ui";
+import { CrearClienteRapido } from "../components/common/TerceroQuickCreate";
 import { LineItemsEditor, TotalesBox } from "../components/common/LineItemsEditor";
 import { PrintModal } from "../components/print/PrintModal";
 import { DocumentoComercial, type DocData } from "../components/print/DocumentoComercial";
@@ -25,6 +26,7 @@ export default function Cotizaciones() {
   const usuarios = useAsync(usuariosApi.list, []);
   const [open, setOpen] = useState(false); const [editId, setEditId] = useState<string | null>(null);
   const [clienteID, setClienteID] = useState(""); const [lineas, setLineas] = useState<LineaCalc[]>([]);
+  const [crearClienteOpen, setCrearClienteOpen] = useState(false);
   const [saving, setSaving] = useState(false); const [doc, setDoc] = useState<DocData | null>(null);
   const [aBorrar, setABorrar] = useState<Cotizacion | null>(null);
   const totales = useMemo(() => calcTotales(lineas), [lineas]);
@@ -76,11 +78,15 @@ export default function Cotizaciones() {
       <Modal open={open} onClose={() => !saving && setOpen(false)} wide title={editId ? `Editar ${editId}` : "Nueva cotización"}
         footer={<><button className={btn.secondary} onClick={() => setOpen(false)} disabled={saving}>Cancelar</button><button className={btn.primary} onClick={guardar} disabled={saving || cat.loading}>{saving ? "Guardando…" : "Guardar"}</button></>}>
         <div className="space-y-4">
-          <Field label="Cliente *" className="md:w-1/2"><select className={inputCls} value={clienteID} onChange={(e) => setClienteID(e.target.value)}><option value="">Selecciona…</option>{cat.clientes.map((c) => <option key={c.clienteID} value={c.clienteID}>{c.nombreCompleto} · {c.clienteID}</option>)}</select></Field>
+          <div className="flex max-w-2xl items-end gap-2">
+            <Field label="Cliente *" className="min-w-0 flex-1"><select className={inputCls} value={clienteID} onChange={(e) => setClienteID(e.target.value)}><option value="">Selecciona…</option>{cat.clientes.map((c) => <option key={c.clienteID} value={c.clienteID}>{c.nombreCompleto} · {c.clienteID}</option>)}</select></Field>
+            <button type="button" className={btn.secondary} onClick={() => setCrearClienteOpen(true)}><UserPlus className="h-4 w-4" />Crear cliente</button>
+          </div>
           <LineItemsEditor modo="venta" lineas={lineas} onChange={setLineas} productos={cat.productos} impuestos={cat.impuestos} />
           <TotalesBox t={totales} />
         </div>
       </Modal>
+      <CrearClienteRapido open={crearClienteOpen} onClose={() => setCrearClienteOpen(false)} onCreated={({ id }) => { cat.reloadClientes(); setClienteID(id); }} />
       <Modal open={!!aBorrar} onClose={() => setABorrar(null)} title="Eliminar cotización" footer={<><button className={btn.secondary} onClick={() => setABorrar(null)}>Cancelar</button><button className={btn.danger} onClick={borrar}>Eliminar</button></>}>
         <p className="text-sm">¿Eliminar la cotización <b>{aBorrar?.cotizacionID}</b>? Esta acción no se puede deshacer.</p>
       </Modal>

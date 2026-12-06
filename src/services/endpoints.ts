@@ -4,6 +4,48 @@ import type * as T from "../types";
 const d = <R,>(p: Promise<{ data: R }>) => p.then((r) => r.data);
 const silent = { silent: true } as any;
 
+function readAlias(record: Record<string, unknown>, ...aliases: string[]): unknown {
+  const normalize = (value: string) => value.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  for (const alias of aliases) {
+    for (const key of Object.keys(record)) {
+      const value = record[key];
+      if (normalize(key) === normalize(alias) && value !== null && value !== undefined && String(value).trim() !== "") {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
+function readText(record: Record<string, unknown>, ...aliases: string[]): string {
+  const value = readAlias(record, ...aliases);
+  return value === undefined ? "" : String(value);
+}
+
+function readBoolean(record: Record<string, unknown>, ...aliases: string[]): boolean {
+  const value = readAlias(record, ...aliases);
+  return value === true || value === 1 || (typeof value === "string" && ["true", "1", "si", "sí"].includes(value.trim().toLowerCase()));
+}
+
+function normalizeProveedor(value: unknown): T.Proveedor {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    proveedorID: readText(record, "proveedorID", "proveedorNit", "nitProveedor", "idProveedor", "nit", "id"),
+    razonSocial: readText(record, "razonSocial", "nombreComercial", "nombreComercialProveedor", "proveedorNombre", "nombreProveedor", "nombre"),
+    correo: readText(record, "correo", "email"),
+    direccion: readText(record, "direccion"),
+    telefono: readText(record, "telefono"),
+    ciudad: readText(record, "ciudad", "municipio"),
+    responsableIVA: readBoolean(record, "responsableIVA"),
+    exentoIVA: readBoolean(record, "exentoIVA"),
+    aplicaRenta25: readBoolean(record, "aplicaRenta25"),
+    aplicaRenta4: readBoolean(record, "aplicaRenta4"),
+    aplicaICA0966: readBoolean(record, "aplicaICA0966"),
+    aplicaIVARetenido15: readBoolean(record, "aplicaIVARetenido15"),
+    fechaRegistro: readText(record, "fechaRegistro") || undefined,
+  };
+}
+
 export const productosApi = {
   list: () => d<T.Producto[]>(api.get("/Productos")),
   get: (id: string) => d<T.Producto>(api.get(`/Productos/${encodeURIComponent(id)}`, silent)),
@@ -42,7 +84,7 @@ export const clientesApi = {
   remove: (id: string) => d(api.delete(`/Clientes/${encodeURIComponent(id)}`)),
 };
 export const proveedoresApi = {
-  list: () => d<T.Proveedor[]>(api.get("/Proveedores")),
+  list: async () => (await d<unknown[]>(api.get("/Proveedores"))).map(normalizeProveedor),
   create: (p: Partial<T.Proveedor>) => d(api.post("/Proveedores", p)),
   update: (id: string, p: Partial<T.Proveedor>) => d(api.put(`/Proveedores/${encodeURIComponent(id)}`, p)),
   remove: (id: string) => d(api.delete(`/Proveedores/${encodeURIComponent(id)}`)),
@@ -83,6 +125,16 @@ export const devolucionesApi = {
   list: () => d<T.Devolucion[]>(api.get("/Devoluciones")),
   get: (id: string) => d<T.Devolucion>(api.get(`/Devoluciones/${encodeURIComponent(id)}`)),
   create: (x: T.Devolucion) => d(api.post("/Devoluciones", x)),
+};
+export const facturasCompraApi = {
+  list: () => d<T.FacturaCompra[]>(api.get("/FacturasCompra")),
+  get: (id: string) => d<T.FacturaCompra>(api.get(`/FacturasCompra/${encodeURIComponent(id)}`)),
+  create: (x: T.FacturaCompra) => d(api.post("/FacturasCompra", x)),
+};
+export const devolucionesCompraApi = {
+  list: () => d<T.DevolucionCompra[]>(api.get("/DevolucionesCompra")),
+  get: (id: string) => d<T.DevolucionCompra>(api.get(`/DevolucionesCompra/${encodeURIComponent(id)}`)),
+  create: (x: T.DevolucionCompra) => d<T.DevolucionCompra>(api.post("/DevolucionesCompra", x)),
 };
 export const ordenesApi = {
   /** Requiere el GET de lista que se agregó en OrdenesCompraController (ver informe). */

@@ -25,7 +25,11 @@ const parseDate = (iso?: string | null): Date | null => {
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  const d = new Date(value);
+  const sqlDateTime = value.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([zZ]|[+-]\d{2}:?\d{2})?$/);
+  const normalized = sqlDateTime
+    ? `${sqlDateTime[1]}T${sqlDateTime[2]}${sqlDateTime[3] ? `.${sqlDateTime[3].slice(0, 3).padEnd(3, "0")}` : ""}${sqlDateTime[4] ?? ""}`
+    : value;
+  const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? null : d;
 };
 export const fmtDate = (iso?: string | null) => {

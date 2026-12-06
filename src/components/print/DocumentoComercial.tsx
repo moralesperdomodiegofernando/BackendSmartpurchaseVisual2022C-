@@ -1,5 +1,6 @@
 import { money, number, fmtDateTime } from "../../lib/format";
 import { totalesDesdeImprimibles, type LineaImprimible } from "../../lib/totals";
+import type { RetencionesCompraDocumento } from "../../types";
 
 export const EMPRESA = {
   nombre: import.meta.env.VITE_COMPANY_NAME || "Mi Empresa S.A.S.",
@@ -13,7 +14,7 @@ export interface Tercero { rol: "Cliente" | "Proveedor"; nombre: string; id: str
 export interface DocData {
   titulo: string; numero: string; fecha: string; estado?: string; tercero: Tercero; lineas: LineaImprimible[];
   metodoPago?: string; referencia?: { etiqueta: string; valor: string }; motivo?: string; cufe?: string | null; resolucion?: string | null;
-  usuario?: string; nota?: string; firmas?: string[];
+  usuario?: string; nota?: string; firmas?: string[]; retenciones?: RetencionesCompraDocumento | null;
 }
 
 export function EncabezadoEmpresa({ titulo, numero, fecha, estado }: { titulo: string; numero?: string; fecha?: string; estado?: string }) {
@@ -39,6 +40,9 @@ export function EncabezadoEmpresa({ titulo, numero, fecha, estado }: { titulo: s
 export function DocumentoComercial({ d }: { d: DocData }) {
   const t = totalesDesdeImprimibles(d.lineas);
   const hayDescuento = t.descuentos > 0;
+  const reteFuenteAplicada = d.retenciones?.aplicaReteFuente === true;
+  const reteICAAplicada = d.retenciones?.aplicaReteICA === true;
+  const hayRetenciones = reteFuenteAplicada || reteICAAplicada;
   const mediosPago = (d.metodoPago ?? "")
     .split(/\s*·\s*/)
     .map((detalle) => {
@@ -64,7 +68,7 @@ export function DocumentoComercial({ d }: { d: DocData }) {
         </div>
         <div className="min-w-0 space-y-0.5 break-words">
           {d.referencia && <p><span className="font-semibold">{d.referencia.etiqueta}:</span> {d.referencia.valor}</p>}
-          {d.motivo && <p><span className="font-semibold">Motivo:</span> {d.motivo}</p>}
+          {d.motivo && <p><span className="font-semibold">Observación / motivo:</span> {d.motivo}</p>}
           {d.usuario && <p><span className="font-semibold">Elaboró:</span> {d.usuario}</p>}
           {d.resolucion && <p><span className="font-semibold">Resolución DIAN:</span> {d.resolucion}</p>}
           {d.cufe && <p className="break-all"><span className="font-semibold">CUFE:</span> {d.cufe}</p>}
@@ -153,9 +157,12 @@ export function DocumentoComercial({ d }: { d: DocData }) {
             <Row k="Base gravable" v={money(t.baseGravable)} />
             <Row k="IVA / Impuestos" v={money(t.iva)} />
             <tr className="bg-slate-200 text-[14px] font-bold">
-              <td className="break-words border border-black px-2 py-1.5">TOTAL A PAGAR</td>
+              <td className="break-words border border-black px-2 py-1.5">{hayRetenciones ? "TOTAL ANTES DE RETENCIONES" : "TOTAL A PAGAR"}</td>
               <td className="whitespace-nowrap border border-black px-2 py-1.5 text-right">{money(t.total)}</td>
             </tr>
+            {reteFuenteAplicada && <Row k={`Retefuente ${number(d.retenciones?.porcentajeReteFuente)}%`} v={`- ${money(d.retenciones?.valorReteFuente)}`} />}
+            {reteICAAplicada && <Row k={`ReteICA ${number(d.retenciones?.porMilReteICA)}‰`} v={`- ${money(d.retenciones?.valorReteICA)}`} />}
+            {hayRetenciones && <Row b k="NETO ESTIMADO A PAGAR" v={money(d.retenciones?.netoPagar)} />}
           </tbody>
         </table>
       </div>
@@ -168,4 +175,4 @@ export function DocumentoComercial({ d }: { d: DocData }) {
     </div>
   );
 }
-const Row = ({ k, v }: { k: string; v: string }) => (<tr><td className="border border-black px-2 py-1">{k}</td><td className="border border-black px-2 py-1 text-right">{v}</td></tr>);
+const Row = ({ k, v, b }: { k: string; v: string; b?: boolean }) => (<tr className={b ? "font-bold" : ""}><td className="border border-black px-2 py-1">{k}</td><td className="border border-black px-2 py-1 text-right">{v}</td></tr>);
