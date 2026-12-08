@@ -235,7 +235,9 @@ function crearLineasDevolucion(
 }
 
 export default function Devoluciones() {
-  const { user } = useAuth();
+  const { user, canFeature } = useAuth();
+  const puedeDevolverVentas = canFeature("devoluciones-ventas");
+  const puedeDevolverCompras = canFeature("devoluciones-compras");
   const location = useLocation();
   const cat = useCatalogs();
   const ventas = useAsync(ventasApi.list, []);
@@ -243,7 +245,12 @@ export default function Devoluciones() {
   const devoluciones = useAsync(devolucionesApi.list, []);
   const devolucionesCompra = useAsync(devolucionesCompraApi.list, []);
   const usuarios = useAsync(usuariosApi.list, []);
-  const initialKind = (location.state as { tipoDevolucion?: string } | null)?.tipoDevolucion === "compras" ? "compras" : "ventas";
+  const tipoSolicitado = (location.state as { tipoDevolucion?: string } | null)?.tipoDevolucion;
+  const initialKind: ReturnKind = tipoSolicitado === "compras" && puedeDevolverCompras
+    ? "compras"
+    : tipoSolicitado === "ventas" && puedeDevolverVentas
+      ? "ventas"
+      : puedeDevolverVentas ? "ventas" : "compras";
   const [kind, setKind] = useState<ReturnKind>(initialKind);
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<SelectedSource | null>(null);
@@ -257,8 +264,15 @@ export default function Devoluciones() {
 
   useEffect(() => {
     const tipo = (location.state as { tipoDevolucion?: string } | null)?.tipoDevolucion;
-    if (tipo === "ventas" || tipo === "compras") setKind(tipo);
-  }, [location.state]);
+    if (tipo !== "ventas" && tipo !== "compras") return;
+    const permitido = tipo === "ventas" ? puedeDevolverVentas : puedeDevolverCompras;
+    if (permitido) {
+      setKind(tipo);
+      return;
+    }
+    toast.error("Módulo no autorizado, consulta con el administrador.");
+    setKind(puedeDevolverVentas ? "ventas" : "compras");
+  }, [location.state, puedeDevolverVentas, puedeDevolverCompras]);
 
   const clientes = cat.clientes;
   const proveedores = cat.proveedores;
@@ -505,7 +519,7 @@ export default function Devoluciones() {
   const dataError = kind === "ventas" ? devoluciones.error : devolucionesCompra.error;
 
   return (
-    <div className="space-y-5">
+    <div className="module-page module-returns space-y-5">
       <PageHeader
         title="Devoluciones"
         subtitle="Gestiona devoluciones de clientes y proveedores con trazabilidad por factura."
@@ -518,12 +532,12 @@ export default function Devoluciones() {
       </div>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Tipo de devoluciones">
-        <button type="button" role="tab" aria-selected={kind === "ventas"} onClick={() => setKind("ventas")} className={`${kind === "ventas" ? btn.primary : btn.secondary}`}>
+        {puedeDevolverVentas && <button type="button" role="tab" aria-selected={kind === "ventas"} onClick={() => setKind("ventas")} className={`${kind === "ventas" ? btn.primary : btn.secondary}`}>
           Devoluciones de ventas
-        </button>
-        <button type="button" role="tab" aria-selected={kind === "compras"} onClick={() => setKind("compras")} className={`${kind === "compras" ? btn.primary : btn.secondary}`}>
+        </button>}
+        {puedeDevolverCompras && <button type="button" role="tab" aria-selected={kind === "compras"} onClick={() => setKind("compras")} className={`${kind === "compras" ? btn.primary : btn.secondary}`}>
           Devoluciones de compras
-        </button>
+        </button>}
       </div>
 
       <Card>
@@ -634,11 +648,11 @@ export default function Devoluciones() {
                       return <tr key={linea.productoID} className={cantidad > 0 ? "bg-blue-50/60" : ""}>
                         <td className="px-3 py-2"><input type="checkbox" checked={cantidad > 0} disabled={linea.disponible <= 0} onChange={(e) => cambiarCantidad(linea, e.target.checked ? String(linea.disponible) : "0")} aria-label={`Seleccionar ${linea.descripcion}`} className="h-4 w-4 accent-[#1E3A8A]" /></td>
                         <td className="px-3 py-2"><p className="font-medium text-[#1e293b]">{linea.descripcion}</p><p className="text-xs text-[#64748b]">{linea.productoID}</p></td>
-                        <td className="px-3 py-2 text-right">{linea.cantidadOriginal}</td>
-                        <td className="px-3 py-2 text-right">{linea.cantidadDevuelta}</td>
-                        <td className="px-3 py-2 text-right">{linea.disponible}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{linea.cantidadOriginal}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{linea.cantidadDevuelta}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{linea.disponible}</td>
                         <td className="px-3 py-2"><input type="number" min={0} max={linea.disponible} step={1} value={cantidad} disabled={linea.disponible <= 0} onChange={(e) => cambiarCantidad(linea, e.target.value)} aria-label={`Cantidad a devolver de ${linea.descripcion}`} className={`${inputCls} text-right`} /></td>
-                        <td className="px-3 py-2 text-right font-medium">{money(monto)}</td>
+                        <td className="px-3 py-2 text-right font-medium tabular-nums">{money(monto)}</td>
                       </tr>;
                     })}
                     {lineas.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-[#64748b]">La factura no tiene productos disponibles para devolver.</td></tr>}
@@ -651,7 +665,7 @@ export default function Devoluciones() {
               </Field>
               <div className="flex flex-col gap-2 rounded-xl bg-[#f8fafc] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div><p className="text-xs text-[#64748b]">{lineasElegidas.length} producto(s) seleccionado(s)</p><p className="text-xs text-[#64748b]">La devolución quedará asociada al documento origen.</p></div>
-                <p className="text-right text-lg font-bold text-[#1E3A8A]">Total a devolver: {money(total)}</p>
+                <p className="module-total text-right text-lg font-bold text-[#1E3A8A] tabular-nums">Total a devolver: {money(total)}</p>
               </div>
             </>
           )}

@@ -7,7 +7,7 @@ export interface MetodoPago { metodoPagoID: string; nombre: string; }
 export interface Cliente { clienteID: string; tipoDocumento: string; tipoPersona: string; nombreCompleto: string; correo: string; direccion: string; telefono: string; ciudad: string; fechaRegistro?: string; }
 export interface Proveedor { proveedorID: string; razonSocial: string; correo: string; direccion: string; telefono: string; ciudad: string; responsableIVA: boolean; exentoIVA: boolean; aplicaRenta25: boolean; aplicaRenta4: boolean; aplicaICA0966: boolean; aplicaIVARetenido15: boolean; fechaRegistro?: string; }
 export interface Usuario { usuarioID: string; nombreCompleto: string; email: string; passwordHash?: string; rolID: number; activo: boolean; fechaCreacion?: string; }
-export interface Rol { rollID: number; nombreRol: string; descripcion: string; }
+export interface Rol { rolID: number; nombreRol: string; descripcion: string; }
 export interface UsuarioPermiso { usuarioID: string; moduloID: string; }
 
 export interface LineaVenta { ventaDetalleID?: number; facturaID?: string; productoID: string; descripcion?: string; cantidad: number; precioUnitario: number; porcentajeIVA: number; subtotal: number; total: number; }

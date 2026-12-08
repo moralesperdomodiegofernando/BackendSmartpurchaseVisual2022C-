@@ -16,7 +16,7 @@ Antes: levantar el backend (`Smartpurchase`) con el perfil **http** (`http://loc
 | Variable | Uso |
 |---|---|
 | `VITE_API_URL` | Base de la API, p. ej. `http://localhost:5225/api` |
-| `VITE_COMPANY_*` | Encabezado de todos los impresos (nombre, NIT, dirección, teléfono, correo) |
+| `VITE_COMPANY_*` | Valores iniciales de la empresa en los impresos; se pueden editar en Ajustes → Empresa y se guardan en este navegador |
 | `VITE_FRONTEND_WRITES_KARDEX` | `false` = los procedimientos almacenados mueven el stock; `true` = el frontend registra los movimientos de Kardex |
 
 ## ⚠️ Prueba obligatoria de 2 minutos (define `VITE_FRONTEND_WRITES_KARDEX`)

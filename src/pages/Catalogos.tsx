@@ -13,9 +13,9 @@ export default function Catalogos() {
   const cats = useAsync(categoriasApi.list, []); const marcas = useAsync(marcasApi.list, []); const imp = useAsync(impuestosApi.list, []); const provs = useAsync(proveedoresApi.list, []);
   const nom = <T,>(l: T[] | null, f: (x: T) => boolean, g: (x: T) => string, id: unknown) => { const x = (l ?? []).find(f); return x ? g(x) : String(id); };
   return (
-    <div className="space-y-4">
+    <div className="module-page module-catalogs space-y-4">
       <PageHeader title="Catálogos" subtitle="Productos, clasificaciones, impuestos DIAN y métodos de pago" />
-      <div className="flex gap-1 overflow-x-auto border-b border-[#e2e8f0] no-print">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${tab === t ? "border-[#1E3A8A] text-[#1E3A8A] font-medium" : "border-transparent text-[#64748b]"}`}>{t}</button>)}</div>
+      <div className="flex gap-1 overflow-x-auto border-b border-[#e2e8f0] no-print">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`module-tab px-4 py-2 text-sm whitespace-nowrap ${tab === t ? "is-active" : ""}`}>{t}</button>)}</div>
 
       {tab === "Productos" && !cats.loading && (
         <CrudSection<Producto> title="Productos" singular="Producto" idKey="productoID" api={productosApi} search={(p) => `${p.productoID} ${p.codigoBarras} ${p.nombreProducto}`} deps={[cats.data, marcas.data, imp.data]}

@@ -8,6 +8,14 @@
       <title>Smart_Purchase</title>
       <meta name="description" content="Streamline sales, billing, and inventory management with an intuitive web dashboard designed for businesses to automate processes and enhance efficiency." />
       <meta name="robots" content="noindex, nofollow" />
+      <script>
+        const savedTheme = localStorage.getItem("smart-purchase-theme");
+        const initialTheme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.classList.toggle("dark", initialTheme === "dark");
+        document.documentElement.style.colorScheme = initialTheme;
+      </script>
       <style>html, body { height: 100%; margin: 0; } #root { height: 100%; }</style>
       
     </head>

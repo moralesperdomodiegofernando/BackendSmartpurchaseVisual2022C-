@@ -30,14 +30,14 @@ export function DataTable<T>({ rows, columns, rowKey, loading, error, onRetry, s
 
   return (
     <Card>
-      <div className="p-3 flex flex-col md:flex-row gap-2 md:items-center border-b border-[#e2e8f0] no-print">
-        {searchText && <div className="relative flex-1 min-w-[200px]"><Search className="h-4 w-4 absolute left-3 top-2.5 text-[#94a3b8]" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} aria-label="Buscar" className={`${inputCls} pl-9`} /></div>}
+      <div className="p-3 flex flex-col md:flex-row flex-wrap gap-2 md:items-center border-b border-[#e2e8f0] no-print">
+        {searchText && <div className="relative w-full min-w-0 md:w-auto md:min-w-[200px] md:flex-1"><Search className="h-4 w-4 absolute left-3 top-2.5 text-[#94a3b8]" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} aria-label="Buscar" className={`${inputCls} pl-9`} /></div>}
         {filters}{toolbar}
       </div>
       {loading ? <Loading /> : error ? <ErrorState message={error} onRetry={onRetry} /> : filtered.length === 0 ? <Empty title={emptyTitle} hint={emptyHint ?? (q ? "Prueba con otro término de búsqueda." : undefined)} /> : (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="module-data-table w-full min-w-max text-sm">
               <thead className="bg-[#f8fafc] text-[#475569]"><tr>
                 {columns.map((c) => (
                   <th key={c.key} className={`px-4 py-2.5 font-medium whitespace-nowrap ${ALIGN[c.align ?? "left"]} ${c.sort ? "cursor-pointer select-none" : ""}`}
@@ -48,9 +48,9 @@ export function DataTable<T>({ rows, columns, rowKey, loading, error, onRetry, s
               </tr></thead>
               <tbody className="divide-y divide-[#f1f5f9]">
                 {slice.map((r) => (
-                  <tr key={rowKey(r)} onClick={() => onRowClick?.(r)} className={`group ${onRowClick ? "cursor-pointer" : ""} hover:bg-[#f8fafc]`}>
+                  <tr key={rowKey(r)} onClick={() => onRowClick?.(r)} className={`module-data-row group hover:bg-[#f8fafc] ${onRowClick ? "cursor-pointer" : ""}`}>
                     {columns.map((c) => <td key={c.key} className={`px-4 py-2.5 text-[#1e293b] ${ALIGN[c.align ?? "left"]} ${c.className ?? ""}`}>{c.render ? c.render(r) : String((r as any)[c.key] ?? "—")}</td>)}
-                    {rowActions && <td className="sticky right-0 z-[1] bg-white px-4 py-2.5 text-right whitespace-nowrap group-hover:bg-[#f8fafc]" style={{ boxShadow: "-4px 0 8px rgba(15, 23, 42, 0.06)" }} onClick={(e) => e.stopPropagation()}>{rowActions(r)}</td>}
+                    {rowActions && <td className="module-data-row-actions sticky right-0 z-[1] bg-white px-4 py-2.5 text-right whitespace-nowrap group-hover:bg-[#f8fafc]" style={{ boxShadow: "-4px 0 8px rgba(15, 23, 42, 0.06)" }} onClick={(e) => e.stopPropagation()}>{rowActions(r)}</td>}
                   </tr>))}
               </tbody>
             </table>

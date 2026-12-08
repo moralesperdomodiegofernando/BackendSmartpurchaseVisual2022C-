@@ -1,14 +1,7 @@
 import { money, number, fmtDateTime } from "../../lib/format";
 import { totalesDesdeImprimibles, type LineaImprimible } from "../../lib/totals";
+import { useDatosEmpresa } from "../../lib/empresa";
 import type { RetencionesCompraDocumento } from "../../types";
-
-export const EMPRESA = {
-  nombre: import.meta.env.VITE_COMPANY_NAME || "Mi Empresa S.A.S.",
-  nit: import.meta.env.VITE_COMPANY_NIT || "",
-  direccion: import.meta.env.VITE_COMPANY_ADDRESS || "",
-  telefono: import.meta.env.VITE_COMPANY_PHONE || "",
-  email: import.meta.env.VITE_COMPANY_EMAIL || "",
-};
 
 export interface Tercero { rol: "Cliente" | "Proveedor"; nombre: string; id: string; direccion?: string; telefono?: string; correo?: string; }
 export interface DocData {
@@ -19,13 +12,14 @@ export interface DocData {
 
 export function EncabezadoEmpresa({ titulo, numero, fecha, estado }: { titulo: string; numero?: string; fecha?: string; estado?: string }) {
   const fechaFormateada = fmtDateTime(fecha);
+  const empresa = useDatosEmpresa();
   return (
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-3 pb-3 border-b-2 border-black">
       <div className="min-w-0 break-words">
-        <h1 className="text-[18px] font-bold leading-tight">{EMPRESA.nombre}</h1>
-        {EMPRESA.nit && <p>NIT {EMPRESA.nit}</p>}
-        {EMPRESA.direccion && <p>{EMPRESA.direccion}</p>}
-        <p>{[EMPRESA.telefono, EMPRESA.email].filter(Boolean).join(" · ")}</p>
+        <h1 className="text-[18px] font-bold leading-tight">{empresa.nombre}</h1>
+        {empresa.nit && <p>NIT {empresa.nit}</p>}
+        {empresa.direccion && <p>{empresa.direccion}</p>}
+        <p>{[empresa.telefono, empresa.correo].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="min-w-0 break-words text-left sm:text-right">
         <h2 className="text-[15px] font-bold uppercase">{titulo}</h2>

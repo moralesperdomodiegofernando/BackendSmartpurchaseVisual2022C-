@@ -3,8 +3,8 @@
   html, body { background: #fff !important; }
   #root { display: none !important; }
   .no-print { display: none !important; }
-  .print-modal { position: static !important; inset: auto !important; overflow: visible !important; background: #fff !important; }
-  .print-area { box-shadow: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: 100% !important; }
+  .print-modal { position: static !important; inset: auto !important; overflow: visible !important; background: #fff !important; color-scheme: light !important; }
+  .print-area { color-scheme: light !important; --background: #fff; --foreground: #0f172a; --card: #fff; --card-foreground: #0f172a; --popover: #fff; --popover-foreground: #0f172a; --muted: #f1f5f9; --muted-foreground: #475569; --border: #e2e8f0; background: #fff !important; color: #000 !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: 100% !important; }
   .print-area .invoice-lines-scroll { overflow: visible !important; }
   .print-area .invoice-lines { width: 100% !important; min-width: 0 !important; table-layout: fixed !important; }
   .print-area .invoice-lines th,

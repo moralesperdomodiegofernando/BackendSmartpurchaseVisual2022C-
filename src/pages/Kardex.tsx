@@ -217,7 +217,7 @@ export default function Kardex() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="module-page module-inventory space-y-4">
       <PageHeader title="Inventario y Kardex" subtitle="Stock en tiempo real y trazabilidad de movimientos" actions={<><button className={btn.secondary} disabled={productos.loading || !!productos.error} onClick={() => setNuevoProducto({ ...PRODUCTO_VACIO, productoID: siguienteProductoID })}><Plus className="h-4 w-4" />Nuevo producto</button><button className={btn.secondary} onClick={() => setCatalogoNuevo({ tipo: "categoria", nombre: "" })}><Plus className="h-4 w-4" />Nueva categoría</button><button className={btn.secondary} onClick={() => setCatalogoNuevo({ tipo: "marca", nombre: "" })}><Plus className="h-4 w-4" />Nueva marca</button><button className={btn.primary} onClick={() => setAjuste({ productoID: "", cantidad: 0, motivo: "" })}><Plus className="h-4 w-4" />Ajuste manual</button></>} />
       <div className="grid sm:grid-cols-3 gap-3">
         <KpiCard label="Productos activos" value={String(ps.filter((p) => p.activo !== false).length)} />
@@ -225,7 +225,7 @@ export default function Kardex() {
         <KpiCard label={`Con stock ≤ ${umbral}`} value={String(bajos.length)} tone={bajos.length ? "red" : "green"} hint="Candidatos a reposición" />
       </div>
       {!FRONTEND_WRITES_KARDEX && <p className="text-xs text-[#64748b] bg-white border border-[#e2e8f0] rounded-lg p-3 no-print">El Kardex muestra lo que registra el backend. El frontend no escribe movimientos de venta/compra/devolución (VITE_FRONTEND_WRITES_KARDEX=false).</p>}
-      <div className="flex gap-1 border-b border-[#e2e8f0]">{(["stock", "movimientos"] as const).map((v) => <button key={v} onClick={() => setVista(v)} className={`px-4 py-2 text-sm border-b-2 -mb-px capitalize ${vista === v ? "border-[#1E3A8A] text-[#1E3A8A] font-medium" : "border-transparent text-[#64748b]"}`}>{v === "stock" ? "Existencias" : "Movimientos"}</button>)}</div>
+      <div className="flex gap-1 overflow-x-auto border-b border-[#e2e8f0]">{(["stock", "movimientos"] as const).map((v) => <button key={v} onClick={() => setVista(v)} className={`module-tab px-4 py-2 text-sm capitalize whitespace-nowrap ${vista === v ? "is-active" : ""}`}>{v === "stock" ? "Existencias" : "Movimientos"}</button>)}</div>
       {vista === "stock" ? (
         <>
           {(cats.error || marcas.error) && <div role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg p-3">{cats.error && <p>Error al cargar categorías: {cats.error}</p>}{marcas.error && <p>Error al cargar marcas: {marcas.error}</p>}<button className="underline mt-1" onClick={() => { cats.reload(); marcas.reload(); }}>Reintentar catálogos</button></div>}

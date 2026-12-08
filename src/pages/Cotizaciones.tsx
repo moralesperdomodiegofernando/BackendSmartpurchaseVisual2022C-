@@ -10,12 +10,12 @@ import { useCatalogs } from "../components/common/useCatalogs";
 import { DataTable, type Column } from "../components/common/DataTable";
 import { Field, Modal, PageHeader, btn, inputCls } from "../components/common/ui";
 import { CrearClienteRapido } from "../components/common/TerceroQuickCreate";
-import { LineItemsEditor, TotalesBox } from "../components/common/LineItemsEditor";
+import { impuestoIDDeProducto, LineItemsEditor, tasaDeImpuesto, TotalesBox } from "../components/common/LineItemsEditor";
 import { PrintModal } from "../components/print/PrintModal";
 import { DocumentoComercial, type DocData } from "../components/print/DocumentoComercial";
 import { aLineaGuardada, calcTotales, type LineaCalc } from "../lib/totals";
 import { siguienteConsecutivo } from "../lib/consecutivo";
-import { fmtDate, money } from "../lib/format";
+import { fmtDate, money, round2 } from "../lib/format";
 import { cotizacionADoc } from "../lib/docs";
 import type { Cotizacion } from "../types";
 
@@ -39,13 +39,16 @@ export default function Cotizaciones() {
       const f = q.detalles?.length ? q : await cotizacionesApi.get(q.cotizacionID);
       setEditId(f.cotizacionID); setClienteID(f.clienteID);
       setLineas(f.detalles.map((d) => { const p = cat.productos.find((x) => x.productoID === d.productoID); const bruto = d.cantidad * d.precioUnitario;
-        return { productoID: d.productoID, codigo: p?.codigoBarras || d.productoID, descripcion: p?.nombreProducto ?? d.productoID, cantidad: d.cantidad, precioUnitario: d.precioUnitario, descuentoPct: bruto > 0 ? Math.round(((bruto - d.subtotal) / bruto) * 10000) / 100 : 0, ivaPct: d.porcentajeIVA, stockDisponible: p?.stockActual }; }));
+        const ivaPct = d.porcentajeIVA;
+        return { productoID: d.productoID, codigo: p?.codigoBarras || d.productoID, descripcion: p?.nombreProducto ?? d.productoID, cantidad: d.cantidad, precioUnitario: d.precioUnitario, precioIVAIncluido: round2(d.precioUnitario * (1 + ivaPct / 100)), ivaIncluido: true, impuestoFijado: true, impuestoID: impuestoIDDeProducto(p), descuentoPct: bruto > 0 ? Math.round(((bruto - d.subtotal) / bruto) * 10000) / 100 : 0, ivaPct, stockDisponible: p?.stockActual }; }));
       setOpen(true);
     } catch { /* toast */ }
   };
   const guardar = async () => {
     if (!clienteID) return toast.error("Selecciona un cliente.");
     if (!lineas.length) return toast.error("Agrega al menos un producto.");
+    const lineaSinTarifa = lineas.find((linea) => !linea.impuestoFijado && tasaDeImpuesto(cat.impuestos, linea.impuestoID) === undefined);
+    if (lineaSinTarifa) return toast.error(`Selecciona una tarifa de IVA para «${lineaSinTarifa.descripcion}».`);
     setSaving(true);
     try {
       const id = editId ?? siguienteConsecutivo("COT", (await cotizacionesApi.list()).map((x) => x.cotizacionID));
@@ -65,7 +68,7 @@ export default function Cotizaciones() {
     { key: "total", header: "Total", align: "right", sort: (q) => q.total, render: (q) => money(q.total) },
   ];
   return (
-    <div className="space-y-4">
+    <div className="module-page module-quotes space-y-4">
       <PageHeader title="Cotizaciones" subtitle="Genera propuestas y conviértelas en venta" actions={<button className={btn.primary} onClick={nuevo}><Plus className="h-4 w-4" />Nueva cotización</button>} />
       <DataTable rows={lista.data} columns={cols} rowKey={(q) => q.cotizacionID} loading={lista.loading} error={lista.error} onRetry={lista.reload}
         searchText={(q) => `${q.cotizacionID} ${nombre(q.clienteID)} ${q.clienteID}`} searchPlaceholder="Buscar por número o cliente…" emptyTitle="Sin cotizaciones"
@@ -82,7 +85,7 @@ export default function Cotizaciones() {
             <Field label="Cliente *" className="min-w-0 flex-1"><select className={inputCls} value={clienteID} onChange={(e) => setClienteID(e.target.value)}><option value="">Selecciona…</option>{cat.clientes.map((c) => <option key={c.clienteID} value={c.clienteID}>{c.nombreCompleto} · {c.clienteID}</option>)}</select></Field>
             <button type="button" className={btn.secondary} onClick={() => setCrearClienteOpen(true)}><UserPlus className="h-4 w-4" />Crear cliente</button>
           </div>
-          <LineItemsEditor modo="venta" lineas={lineas} onChange={setLineas} productos={cat.productos} impuestos={cat.impuestos} />
+          <LineItemsEditor modo="venta" precioIncluyeIVA exigirTarifaImpuesto lineas={lineas} onChange={setLineas} productos={cat.productos} impuestos={cat.impuestos} />
           <TotalesBox t={totales} />
         </div>
       </Modal>

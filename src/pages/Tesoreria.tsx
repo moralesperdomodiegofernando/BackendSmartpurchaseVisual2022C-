@@ -297,7 +297,7 @@ export default function Tesoreria() {
         : "";
 
   return (
-    <div className="space-y-4">
+    <div className="module-page module-treasury space-y-4">
       <PageHeader title="Tesorería y caja" subtitle="Control de egresos, arqueo y cierres con trazabilidad" />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Ventas completadas de hoy" value={money(totalVentas)} icon={<TrendingUp className="h-5 w-5" />} tone="green" hint={`${ventasHoy.length} factura(s)`} />
@@ -308,7 +308,7 @@ export default function Tesoreria() {
 
       <div className="flex gap-1 overflow-x-auto border-b border-[#e2e8f0] no-print">
         {([["egresos", "Egresos"], ["cierre", "Cierre de caja"], ["historial", "Historial de cierres"]] as const).map(([key, label]) => (
-          <button key={key} onClick={() => setTab(key)} className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm ${tab === key ? "border-[#1E3A8A] font-medium text-[#1E3A8A]" : "border-transparent text-[#64748b]"}`}>
+          <button key={key} onClick={() => setTab(key)} className={`module-tab whitespace-nowrap px-4 py-2 text-sm ${tab === key ? "is-active" : ""}`}>
             {label}
           </button>
         ))}

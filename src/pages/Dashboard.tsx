@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { AlertTriangle, DollarSign, Package, ShoppingCart, Users } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { AlertTriangle, DollarSign, Package, Plus, ShoppingCart, Users } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAsync } from "../lib/useAsync";
 import { clientesApi, ordenesApi, productosApi, ventasApi } from "../services/endpoints";
-import { Card, ErrorState, KpiCard, Loading, PageHeader } from "../components/common/ui";
+import { Badge, Card, ErrorState, Loading, PageHeader, btn } from "../components/common/ui";
 import { fmtDateTime, isSameDay, money } from "../lib/format";
 import { useAuth } from "../auth/AuthContext";
 
@@ -24,24 +24,103 @@ export default function Dashboard() {
   }, [ventas.data, productos.data, ordenes.data]);
 
   return (
-    <div className="space-y-5">
-      <PageHeader title={`Hola, ${user?.nombreCompleto?.split(" ")[0] ?? ""}`} subtitle="Resumen operativo calculado con los datos reales del sistema" />
+    <div className="module-page module-dashboard space-y-5">
+      <PageHeader
+        title={`Hola, ${user?.nombreCompleto?.split(" ")[0] ?? ""}`}
+        subtitle="Resumen operativo calculado con los datos reales del sistema"
+        actions={<>
+          <span className="inline-flex min-h-10 items-center rounded-full border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 shadow-sm">
+            {new Intl.DateTimeFormat("es-CO", { weekday: "short", day: "numeric", month: "long" }).format(new Date())}
+          </span>
+          {can("ventas") && <Link to="/ventas" className={`${btn.secondary} min-h-10 border-blue-200 px-3 text-blue-700 hover:bg-blue-50`}>
+            <Plus className="h-4 w-4" />Nueva Venta
+          </Link>}
+        </>}
+      />
       {loading ? <Loading /> : error ? <ErrorState message={error} onRetry={() => { ventas.reload(); productos.reload(); clientes.reload(); }} /> : (<>
-        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <KpiCard label="Ventas de hoy" value={money(d.hoyTotal)} hint={`${d.hoyN} factura(s)`} icon={<DollarSign className="h-5 w-5" />} tone="green" />
-          <KpiCard label="Ventas del mes" value={money(d.mesTotal)} icon={<ShoppingCart className="h-5 w-5" />} />
-          <KpiCard label="Valor del inventario" value={money(d.valorInv)} hint={`${productos.data?.length ?? 0} productos`} icon={<Package className="h-5 w-5" />} tone="amber" />
-          <KpiCard label="Clientes" value={String(clientes.data?.length ?? 0)} hint={can("compras") ? `${d.pendientes} OC pendientes` : undefined} icon={<Users className="h-5 w-5" />} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Card className="flex items-center gap-4 rounded-2xl border-slate-200/80 p-5 shadow-xs">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><DollarSign className="h-5 w-5" /></div>
+            <div className="min-w-0"><p className="text-sm font-medium text-slate-600">Ventas de hoy</p><p className="mt-1 break-words text-2xl font-semibold text-slate-900 tabular-nums">{money(d.hoyTotal)}</p><p className="mt-1 text-xs text-slate-500">{d.hoyN} factura(s)</p></div>
+          </Card>
+          <Card className="flex items-center gap-4 rounded-2xl border-slate-200/80 p-5 shadow-xs">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600"><ShoppingCart className="h-5 w-5" /></div>
+            <div className="min-w-0"><p className="text-sm font-medium text-slate-600">Ventas del mes</p><p className="mt-1 break-words text-2xl font-semibold text-slate-900 tabular-nums">{money(d.mesTotal)}</p><p className="mt-1 text-xs text-slate-500">Mes en curso</p></div>
+          </Card>
+          <Card className="flex items-center gap-4 rounded-2xl border-slate-200/80 p-5 shadow-xs">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600"><Package className="h-5 w-5" /></div>
+            <div className="min-w-0"><p className="text-sm font-medium text-slate-600">Valor del inventario</p><p className="mt-1 break-words text-2xl font-semibold text-slate-900 tabular-nums">{money(d.valorInv)}</p><p className="mt-1 text-xs text-slate-500">{productos.data?.length ?? 0} productos</p></div>
+          </Card>
+          <Card className="flex items-center gap-4 rounded-2xl border-slate-200/80 p-5 shadow-xs">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-600"><Users className="h-5 w-5" /></div>
+            <div className="min-w-0"><p className="text-sm font-medium text-slate-600">Clientes</p><p className="mt-1 break-words text-2xl font-semibold text-slate-900 tabular-nums">{String(clientes.data?.length ?? 0)}</p>{can("compras") && <p className="mt-1 text-xs text-slate-500">{d.pendientes} OC pendientes</p>}</div>
+          </Card>
         </div>
-        <div className="grid lg:grid-cols-3 gap-4">
-          <Card className="lg:col-span-2 p-4"><h3 className="font-medium text-[#1e293b] mb-3">Ventas últimos 7 días</h3>
-            <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={d.serie}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="dia" fontSize={12} /><YAxis fontSize={12} tickFormatter={(v) => (v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v))} /><Tooltip formatter={(v: number) => money(v)} /><Bar dataKey="total" fill="#1E3A8A" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div></Card>
-          <Card className="p-4"><h3 className="font-medium text-[#1e293b] mb-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-600" />Stock bajo (≤ 5)</h3>
-            {d.bajos.length === 0 ? <p className="text-sm text-[#64748b]">Todo el inventario está por encima del umbral.</p> : <ul className="divide-y divide-[#f1f5f9]">{d.bajos.map((p) => <li key={p.productoID} className="py-2 flex justify-between text-sm"><span className="truncate pr-2">{p.nombreProducto}</span><b className={p.stockActual <= 0 ? "text-red-600" : "text-amber-600"}>{p.stockActual}</b></li>)}</ul>}
-            {can("kardex") && <Link to="/kardex" className="text-xs text-[#1E3A8A] underline mt-3 inline-block">Ver inventario</Link>}</Card>
+        <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
+          <Card className="min-w-0 p-4 sm:p-5 lg:col-span-8">
+            <h3 className="mb-1 text-base font-semibold text-slate-900">Ventas últimos 7 días</h3>
+            <p className="mb-4 text-xs text-slate-500">Ingresos registrados por día</p>
+            <div className="h-64 min-w-0 sm:h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={d.serie} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="dashboard-sales-gradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.24} />
+                      <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 6" />
+                  <XAxis dataKey="dia" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} tickFormatter={(v) => (v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v))} width={42} />
+                  <Tooltip
+                    formatter={(v: number) => money(v)}
+                    contentStyle={{ border: "1px solid var(--border)", borderRadius: 12, backgroundColor: "var(--card)", color: "var(--card-foreground)", boxShadow: "0 8px 24px rgba(15, 23, 42, 0.1)" }}
+                    labelStyle={{ color: "var(--muted-foreground)", fontWeight: 600 }}
+                  />
+                  <Area type="monotone" dataKey="total" stroke="var(--chart-1)" strokeWidth={3} fill="url(#dashboard-sales-gradient)" activeDot={{ r: 5, fill: "var(--chart-1)", stroke: "var(--card)", strokeWidth: 2 }} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+          <Card className="p-4 sm:p-5 lg:col-span-4">
+            <h3 className="mb-1 flex items-center gap-2 text-base font-semibold text-slate-900"><AlertTriangle className="h-4 w-4 text-amber-600" />Stock bajo (≤ 5)</h3>
+            <p className="mb-3 text-xs text-slate-500">Productos que requieren seguimiento</p>
+            {d.bajos.length === 0 ? <p className="py-4 text-sm text-slate-500">Todo el inventario está por encima del umbral.</p> : <ul className="divide-y divide-slate-100">{d.bajos.map((p) => <li key={p.productoID} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="min-w-0 break-words text-slate-700">{p.nombreProducto}</span><span className={`inline-flex min-w-7 shrink-0 justify-center rounded-full px-2 py-1 text-xs font-semibold tabular-nums ${p.stockActual <= 0 ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-700"}`}>{p.stockActual}</span></li>)}</ul>}
+            {can("kardex") && <Link to="/kardex" className="mt-4 inline-flex min-h-10 items-center text-sm font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900">Ver inventario <span className="ml-1" aria-hidden="true">→</span></Link>}
+          </Card>
         </div>
-        <Card className="p-4"><h3 className="font-medium text-[#1e293b] mb-3">Últimas facturas</h3>
-          {d.recientes.length === 0 ? <p className="text-sm text-[#64748b]">Aún no hay ventas.</p> : <ul className="divide-y divide-[#f1f5f9]">{d.recientes.map((v) => <li key={v.facturaID} className="py-2 flex justify-between text-sm"><span>{v.facturaID} <span className="text-[#94a3b8]">· {fmtDateTime(v.fechaVenta)}</span></span><b>{money(v.total)}</b></li>)}</ul>}</Card>
+        <Card className="overflow-hidden rounded-2xl border-slate-200/80 shadow-xs">
+          <div className="flex flex-col gap-1 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+            <div><h3 className="text-base font-semibold text-slate-900">Últimas facturas</h3><p className="text-xs text-slate-500">Ventas completadas recientes</p></div>
+            {d.recientes.length > 0 && <span className="text-xs text-slate-500">{d.recientes.length} registros</span>}
+          </div>
+          {d.recientes.length === 0 ? <p className="px-5 py-8 text-sm text-slate-500">Aún no hay ventas.</p> : (
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table aria-label="Últimas facturas" className="w-full min-w-[720px] border-collapse text-sm">
+                <thead className="bg-slate-50 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th scope="col" className="px-5 py-3">Documento</th>
+                    <th scope="col" className="px-5 py-3">Cliente</th>
+                    <th scope="col" className="px-5 py-3">Fecha</th>
+                    <th scope="col" className="px-5 py-3">Estado</th>
+                    <th scope="col" className="px-5 py-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {d.recientes.map((v) => (
+                    <tr key={v.facturaID} className="transition-colors hover:bg-slate-50/80">
+                      <td className="whitespace-nowrap px-5 py-3 font-medium text-slate-800">{v.facturaID}</td>
+                      <td className="max-w-[280px] px-5 py-3 text-slate-600">{v.nombreCliente || clientes.data?.find((cliente) => cliente.clienteID === v.clienteID)?.nombreCompleto || v.clienteID || "—"}</td>
+                      <td className="whitespace-nowrap px-5 py-3 text-slate-600">{fmtDateTime(v.fechaVenta)}</td>
+                      <td className="px-5 py-3"><Badge tone={v.estado === "COMPLETADA" ? "green" : "slate"}>{v.estado}</Badge></td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right font-medium text-slate-900 tabular-nums">{money(v.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
       </>)}
     </div>
   );

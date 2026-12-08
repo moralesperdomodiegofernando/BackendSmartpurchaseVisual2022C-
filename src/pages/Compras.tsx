@@ -400,7 +400,7 @@ export default function Compras() {
     { key: "estado", header: "Estado", render: (o) => <Badge tone={tone(o.estado)}>{o.estado}</Badge> },
   ];
   return (
-    <div className="space-y-4">
+    <div className="module-page module-purchases space-y-4">
       <PageHeader title="Compras / Orden de compra" subtitle="Gestiona órdenes, recepción de mercancía y facturas de proveedor" actions={<>
         <button className={btn.secondary} onClick={nuevaFactura}><FilePlus2 className="h-4 w-4" />Registrar factura de compra</button>
         <button className={btn.primary} onClick={nuevaOrden}><Plus className="h-4 w-4" />Nueva orden</button>

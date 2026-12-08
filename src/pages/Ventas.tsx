@@ -78,6 +78,17 @@ const getDetallesVenta = (v: any): any[] => {
   return [];
 };
 
+const actualizarTasaLinea = (linea: LineaCalc, tasa: number): LineaCalc => {
+  if (!linea.ivaIncluido) return { ...linea, ivaPct: tasa };
+  const precioIVAIncluido = linea.precioIVAIncluido ?? round2(linea.precioUnitario * (1 + linea.ivaPct / 100));
+  return {
+    ...linea,
+    ivaPct: tasa,
+    precioIVAIncluido,
+    precioUnitario: round2(precioIVAIncluido / (1 + tasa / 100)),
+  };
+};
+
 const ajustarLineasAlTotal = (lineas: LineaCalc[], totalObjetivo: number | null): LineaCalc[] => {
   const totalActual = calcTotales(lineas).total;
   if (totalObjetivo === null || !Number.isFinite(totalObjetivo) || totalObjetivo <= 0 || totalActual <= 0) {
@@ -186,7 +197,7 @@ export default function Ventas() {
     const conImpuestoActual = lineas.map((l) => {
       const p = productosDetalle[l.productoID] ?? cat.productos.find((producto) => producto.productoID === l.productoID);
       const tasa = tasaDeImpuesto(cat.impuestos, impuestoIDDeProducto(p));
-      return tasa !== undefined ? { ...l, ivaPct: tasa } : l;
+      return tasa !== undefined ? actualizarTasaLinea(l, tasa) : l;
     });
     return ajustarLineasAlTotal(conImpuestoActual, cotizacionTotalObjetivo);
   }, [lineas, productosDetalle, cat.productos, cat.impuestos, cotizacionTotalObjetivo]);
@@ -328,7 +339,7 @@ export default function Ventas() {
         const impuestoID = impuestoIDDeProducto(producto);
         const tasa = tasaDeImpuesto(impuestos, impuestoID);
         if (tasa === undefined) throw new Error(`No se encontró la tarifa del impuesto «${impuestoID || "sin código"}» para «${l.descripcion}».`);
-        return { ...l, ivaPct: tasa };
+        return actualizarTasaLinea(l, tasa);
       });
       const lineasParaFacturar = ajustarLineasAlTotal(lineasConTarifaActual, cotizacionTotalObjetivo);
       const totalesFacturar = calcTotales(lineasParaFacturar);
@@ -458,7 +469,7 @@ export default function Ventas() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="module-page module-sales space-y-4">
       <PageHeader
         title="Ventas y facturación"
         subtitle="Comprobantes de venta con impuestos DIAN y control de stock"
@@ -614,6 +625,7 @@ export default function Ventas() {
           )}
           <LineItemsEditor
             modo="venta"
+            precioIncluyeIVA
             lineas={lineasActualizadas}
             onChange={(nuevasLineas) => {
               setCotizacionTotalObjetivo(null);

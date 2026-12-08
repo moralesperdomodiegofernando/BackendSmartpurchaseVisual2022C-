@@ -1,4 +1,5 @@
 import { money } from "../../lib/format";
+import { EncabezadoEmpresa } from "./DocumentoComercial";
 
 export interface ExistenciaReporte {
   sku: string;
@@ -15,11 +16,10 @@ export function ExistenciasPrint({ rows, filtros }: { rows: ExistenciaReporte[];
   const valorTotal = rows.reduce((total, row) => total + row.valor, 0);
   return (
     <div className="space-y-3">
-      <header className="border-b border-black pb-2">
-        <h1 className="text-lg font-bold">Reporte de existencias</h1>
-        <p>Generado: {new Date().toLocaleString("es-CO")}</p>
+      <div>
+        <EncabezadoEmpresa titulo="Reporte de existencias" fecha={new Date().toISOString()} />
         <p>Filtros: {filtros}</p>
-      </header>
+      </div>
       <table className="w-full border-collapse text-[9px]">
         <thead><tr className="bg-slate-200">{["SKU", "Producto", "Categoría", "Marca", "Proveedor", "Stock", "Costo", "Valor inventario"].map((heading) => <th key={heading} className="border border-black px-1 py-1 text-left">{heading}</th>)}</tr></thead>
         <tbody>

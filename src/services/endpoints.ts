@@ -33,6 +33,15 @@ function readNumber(record: Record<string, unknown>, ...aliases: string[]): numb
   return Number.isFinite(number) ? number : 0;
 }
 
+function normalizeRol(value: unknown): T.Rol {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    rolID: readNumber(record, "rolID", "rollID", "roleID"),
+    nombreRol: readText(record, "nombreRol", "nombre", "name"),
+    descripcion: readText(record, "descripcion", "description"),
+  };
+}
+
 function normalizeProducto(value: unknown): T.Producto {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const categoriaRaw = readAlias(record, "categoria", "category");
@@ -225,7 +234,7 @@ export const usuariosApi = {
   remove: (id: string) => d(api.delete(`/Usuarios/${encodeURIComponent(id)}`)),
 };
 export const rolesApi = {
-  list: () => d<T.Rol[]>(api.get("/Roles")),
+  list: async () => (await d<unknown[]>(api.get("/Roles"))).map(normalizeRol),
   create: (r: Partial<T.Rol>) => d(api.post("/Roles", r)),
   update: (id: number, r: Partial<T.Rol>) => d(api.put(`/Roles/${id}`, r)),
   remove: (id: number) => d(api.delete(`/Roles/${id}`)),
